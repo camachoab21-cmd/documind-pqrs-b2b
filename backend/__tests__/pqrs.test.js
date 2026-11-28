@@ -1100,7 +1100,7 @@ describe('SPRINT 1 - RBAC de cuentas operativas y repositorio oficial Normativa 
 
     const res = await request(app)
       .post('/api/auth/login')
-      .send({ email: 'andrea.silva@techflow.co', password: 'supervisorsoporte2026*' });
+      .send({ email: 'andrea.silva@techflow.co', password: 'clave-interna-no-evaluacion' });
 
     expect(res.statusCode).toBe(200);
     expect(res.body.ok).toBe(true);
@@ -1131,7 +1131,7 @@ describe('SPRINT 1 - RBAC de cuentas operativas y repositorio oficial Normativa 
 
     const res = await request(app)
       .post('/api/auth/login')
-      .send({ email: 'carlos.restrepo@techflow.co', password: 'agentefacturacion2026*' });
+      .send({ email: 'carlos.restrepo@techflow.co', password: 'clave-interna-no-evaluacion' });
 
     expect(res.statusCode).toBe(200);
     expect(res.body.ok).toBe(true);
@@ -1147,20 +1147,14 @@ describe('SPRINT 1 - RBAC de cuentas operativas y repositorio oficial Normativa 
     expect(payload.departamento).toBe('Facturación y Cobranzas');
   });
 
-  test('RBAC-03: Fallback offline autentica a Valeria Gómez con departamento Calidad y Servicio', async () => {
+  test('RBAC-03: una caída de PostgreSQL no concede acceso de demostración', async () => {
     dbQuerySpy.mockRejectedValueOnce(new Error('PostgreSQL no disponible'));
-
     const res = await request(app)
       .post('/api/auth/login')
       .send({ email: 'valeria.gomez@techflow.co', password: 'agentecalidad2026*' });
-
-    expect(res.statusCode).toBe(200);
-    expect(res.body.ok).toBe(true);
-    expect(res.body.usuario).toMatchObject({
-      nombre: 'Valeria Gómez',
-      rol: 'AGENTE',
-      departamento: 'Calidad y Servicio',
-    });
+    expect(res.statusCode).toBe(500);
+    expect(res.body.ok).toBe(false);
+    expect(res.body.token).toBeUndefined();
   });
 
   test('RBAC-04: SUPERVISOR lista su repositorio propio y el oficial Normativa PQRS sin abrir Legal/Financiero', async () => {

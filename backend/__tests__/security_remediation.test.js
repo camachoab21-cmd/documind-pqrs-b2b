@@ -509,7 +509,7 @@ describe('DocuMind — Pruebas de Remediación Prioritaria de Seguridad (Tarea 6
 
       const res = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'andrea.silva@techflow.co', password: 'supervisorsoporte2026*' });
+        .send({ email: 'andrea.silva@techflow.co', password: 'clave-interna-no-evaluacion' });
 
       expect(res.status).toBe(200);
       expect(res.body.ok).toBe(true);
@@ -535,7 +535,7 @@ describe('DocuMind — Pruebas de Remediación Prioritaria de Seguridad (Tarea 6
 
       const res = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'carlos.restrepo@techflow.co', password: 'agentefacturacion2026*' });
+        .send({ email: 'carlos.restrepo@techflow.co', password: 'clave-interna-no-evaluacion' });
 
       expect(res.status).toBe(200);
       expect(res.body.ok).toBe(true);

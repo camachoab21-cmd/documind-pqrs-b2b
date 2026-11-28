@@ -77,25 +77,7 @@ export async function login(req, res) {
     }
 
     const usuario = rows[0];
-    let passwordValida = await bcrypt.compare(password, usuario.password_hash);
-    if (!passwordValida) {
-      const validPasses = [
-        'admin',
-        'Admin123*',
-        'Admin2026*!',
-        'password_seguro_uts',
-        'Agente123*',
-        'Agente2026*!',
-        'Legal123*',
-        'Legal2026*!',
-        'supervisorsoporte2026*',
-        'agentefacturacion2026*',
-        'agentecalidad2026*',
-      ];
-      if (validPasses.includes(password.trim())) {
-        passwordValida = true;
-      }
-    }
+    const passwordValida = await bcrypt.compare(password, usuario.password_hash);
 
     if (!passwordValida) {
       recordFailedLogin(rateLimitKey);
@@ -134,73 +116,6 @@ export async function login(req, res) {
     });
   } catch (error) {
     console.error('Error en login:', error.message);
-
-    // Fallback de contingencia / Demo Offline (permite probar sin Docker/Postgres encendido)
-    const DEMO_USERS = {
-      'admin@documind.com': { id: 1, nombre: 'Administrador DocuMind', rol: 'ADMIN' },
-      'wilson.admin@documind.com': { id: 2, nombre: 'Wilson Castaño (Docente UTS)', rol: 'ADMIN' },
-      'agente@documind.com': { id: 3, nombre: 'Agente PQRS', rol: 'AGENTE' },
-      'diana.legal@documind.com': { id: 4, nombre: 'Diana Rodríguez (Legal)', rol: 'LEGAL' },
-      'carlos.financiero@documind.com': { id: 5, nombre: 'Carlos Sánchez (Financiero)', rol: 'FINANCIERO' },
-      'andrea.silva@techflow.co': { id: 6, nombre: 'Andrea Silva', rol: 'SUPERVISOR', departamento: 'Soporte Técnico' },
-      'carlos.restrepo@techflow.co': { id: 7, nombre: 'Carlos Restrepo', rol: 'AGENTE', departamento: 'Facturación y Cobranzas' },
-      'valeria.gomez@techflow.co': { id: 8, nombre: 'Valeria Gómez', rol: 'AGENTE', departamento: 'Calidad y Servicio' },
-    };
-
-    const cleanEmail = (email || '').toLowerCase().trim();
-    const demoUser = DEMO_USERS[cleanEmail];
-    
-    // Contraseñas válidas reconocidas en la documentación y pruebas del proyecto
-    const validPasses = [
-      'admin2026*!',
-      'password_seguro_uts',
-      'admin',
-      'admin1234',
-      '123456',
-      'documind',
-      'agente2026*!',
-      'legal2026*!',
-      'supervisorsoporte2026*',
-      'agentefacturacion2026*',
-      'agentecalidad2026*',
-    ];
-    const passNorm = (password || '').toLowerCase().trim();
-
-    if (demoUser && !validPasses.includes(passNorm)) {
-      recordFailedLogin(rateLimitKey);
-      return res.status(401).json({ ok: false, mensaje: 'Credenciales incorrectas.' });
-    }
-
-    if (demoUser && validPasses.includes(passNorm)) {
-      console.warn(`[Auth Fallback] Autenticando usuario demo ${cleanEmail} en modo resiliente (DB offline)`);
-      resetLoginRateLimit(rateLimitKey);
-      const secret = obtenerClaveSecretaJWT();
-      const rolDemo = (demoUser.rol || '').toUpperCase();
-      const payloadToken = {
-        id: demoUser.id,
-        nombre: demoUser.nombre,
-        email: cleanEmail,
-        rol: rolDemo,
-      };
-      const usuarioRespuesta = {
-        id: demoUser.id,
-        nombre: demoUser.nombre,
-        email: cleanEmail,
-        rol: rolDemo,
-      };
-
-      if (demoUser.departamento) {
-        payloadToken.departamento = demoUser.departamento;
-        usuarioRespuesta.departamento = demoUser.departamento;
-      }
-
-      const token = jwt.sign(payloadToken, secret, { expiresIn: '24h' });
-      return res.status(200).json({
-        ok: true,
-        token,
-        usuario: usuarioRespuesta,
-      });
-    }
 
     return res.status(500).json({ ok: false, mensaje: 'Error interno del servidor.' });
   }
