@@ -109,10 +109,15 @@ export async function desktopStatus(signal) {
   }
 }
 
-export async function callDesktop(tool, args = {}, signal, timeoutMs = 8000) {
+export async function callDesktop(tool, args = {}, signal, timeoutMs = 8000, session = null) {
   const data = await request('/execute', {
     method: 'POST',
-    body: { tool, args, requestId: crypto.randomUUID() },
+    body: {
+      tool,
+      args,
+      requestId: crypto.randomUUID(),
+      ...(session ? { session } : {}),
+    },
     signal,
     timeoutMs,
   });

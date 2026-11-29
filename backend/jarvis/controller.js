@@ -1,9 +1,11 @@
 import { JarvisError, ensure } from './policy.js';
 import { TOOL_REGISTRY } from './tools.js';
 import { ALLOWED_APP_KEYS } from './capabilities.js';
+import { sessionTag } from './session.js';
 import { status as providerStatus } from './models.js';
 import {
   cancelUser,
+  cleanupAgentSession,
   emergencyStatus,
   executeDirectTool,
   issueConfirmation,
@@ -123,7 +125,8 @@ export const getTools = handle(async (req, res) => {
 export const run = handle(async (req, res) => {
   limit(req.user.id, 'run', 20);
   const preferences = await getPreferences(req.user.id);
-  const result = await runJarvis({ user: req.user, body: req.body, preferences });
+  const session = sessionTag(req.body?.session);
+  const result = await runJarvis({ user: req.user, body: req.body, preferences, session });
   res.status(result.status === 'awaiting_confirmation' ? 202 : 200).json({ ok: true, ...result });
 });
 
@@ -168,6 +171,7 @@ export const tool = handle(async (req, res) => {
   const definition = TOOL_REGISTRY[toolId];
   ensure(definition, 404, 'Herramienta no registrada.');
   const args = validateArgs(toolId, req.body?.args || {});
+  const session = sessionTag(req.body?.session);
   const preferences = await getPreferences(req.user.id);
   if (definition.confirmation) {
     const confirmationId = req.body?.confirmationId;
@@ -177,8 +181,21 @@ export const tool = handle(async (req, res) => {
     }
     consumeConfirmation(req.user.id, confirmationId, toolId, args);
   }
-  const result = await executeDirectTool({ user: req.user, tool: toolId, args, preferences });
+  const result = await executeDirectTool({ user: req.user, tool: toolId, args, preferences, session });
   res.json({ ok: true, ...result });
+});
+
+/**
+ * Limpieza explícita de una sesión de pruebas. No figura en TOOL_REGISTRY:
+ * solo existe para las verificaciones automatizadas y pasa por el mismo JWT,
+ * RBAC implícito y auditoría que cualquier otra operación de JARVIS.
+ */
+export const cleanupSession = handle(async (req, res) => {
+  limit(req.user.id, 'session-cleanup', 30);
+  const session = sessionTag(req.body?.session);
+  ensure(session, 400, 'Se requiere la etiqueta de la sesión de prueba.');
+  const result = await cleanupAgentSession(session, req.user.id);
+  res.json({ ok: true, session, result });
 });
 
 export const listRoutinesHandler = handle(async (req, res) => {

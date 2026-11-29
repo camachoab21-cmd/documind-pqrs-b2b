@@ -3,6 +3,7 @@ import { JarvisError, ensure, inputText } from './policy.js';
 import { TOOL_REGISTRY, listTickets, planDetailed, searchDocuments } from './tools.js';
 import { capabilityAnswer, toolManifest } from './capabilities.js';
 import { validateModelSteps, publicQueryRequested } from './router.js';
+import { sessionTag } from './session.js';
 import { searchPublic } from './web.js';
 import { openPublicPage } from './browser.js';
 import { classifyTool, converse, status as providerStatus } from './models.js';
@@ -115,13 +116,29 @@ export function activeStatus(userId) {
     : { active: false, runId: null, startedAt: null };
 }
 
+/** Cierre explícito de los recursos de una sesión de pruebas en el agente. */
+export async function cleanupAgentSession(session, userId) {
+  const tag = sessionTag(session);
+  ensure(tag, 400, 'Se requiere la etiqueta de la sesión de prueba.');
+  const runId = crypto.randomUUID();
+  const result = await callDesktop('session.cleanup', {}, new AbortController().signal, 15000, tag);
+  await audit({
+    userId,
+    runId,
+    tool: 'session.cleanup',
+    status: 'completed',
+    detail: { session: tag, ventanas: result?.ventanas ?? 0, errores: result?.errores?.length ?? 0 },
+  });
+  return result;
+}
+
 function stepSummary(step, result) {
   if (result?.answer) return String(result.answer).slice(0, 1200);
   if (step.id === 'navigate') return `Ruta interna validada: ${step.args.path}`;
   return 'Operación completada.';
 }
 
-async function executeStep({ user, step, text, provider, cloudConsent, prefs, signal, runId }) {
+async function executeStep({ user, step, text, provider, cloudConsent, prefs, signal, runId, session = null }) {
   if (!TOOL_REGISTRY[step.id]) throw new JarvisError(400, 'Herramienta no registrada.');
   if (step.id === 'navigate') {
     ensure(ALLOWED_PATHS.has(step.args?.path), 400, 'Ruta interna no permitida.');
@@ -156,7 +173,7 @@ async function executeStep({ user, step, text, provider, cloudConsent, prefs, si
   if (step.id.startsWith('desktop.')) {
     const tool = step.id.slice('desktop.'.length);
     const timeout = TOOL_REGISTRY[step.id].timeoutMs;
-    const result = await callDesktop(tool, step.args || {}, signal, timeout);
+    const result = await callDesktop(tool, step.args || {}, signal, timeout, session);
     return { answer: summarizeDesktop(tool, result), sources: [], data: result };
   }
   throw new JarvisError(400, 'Herramienta no ejecutable.');
@@ -199,8 +216,9 @@ function summarizeDesktop(tool, result) {
  * Ejecuta un plan acotado. No hay ejecución de código generado por el modelo:
  * solo herramientas registradas, argumentos validados y políticas de riesgo.
  */
-export async function runJarvis({ user, body, preferences }) {
+export async function runJarvis({ user, body, preferences, session = null }) {
   const text = inputText(body?.text, 2000);
+  const tag = sessionTag(session);
   const mode = preferences.mode || 'supervised';
   const provider = ['auto', 'local', 'ollama', 'gemini'].includes(body?.provider) ? body.provider : preferences.provider;
   const cloudConsent = body?.cloudConsent === true;
@@ -292,10 +310,12 @@ export async function runJarvis({ user, body, preferences }) {
   const results = [];
   let providerUsed = 'local';
   let modelUsed = null;
+  let executed = false;
   const sources = [];
   const actions = [];
 
   try {
+    executed = true;
     for (const step of steps) {
       if (controller.signal.aborted) break;
       const stepStarted = Date.now();
@@ -310,6 +330,7 @@ export async function runJarvis({ user, body, preferences }) {
           prefs: preferences,
           signal: controller.signal,
           runId,
+          session: tag,
         });
         controller.signal.throwIfAborted();
         if (result.provider) providerUsed = result.provider;
@@ -401,12 +422,22 @@ export async function runJarvis({ user, body, preferences }) {
   } finally {
     clearTimeout(timer);
     activeRuns.delete(user.id);
+    // Solo las sesiones etiquetadas son propiedad de una prueba. Las aperturas
+    // solicitadas por una persona no se cierran al terminar la ejecución.
+    if (tag && executed) {
+      try {
+        await callDesktop('session.cleanup', {}, new AbortController().signal, 15000, tag);
+      } catch {
+        // El agente mantiene su propio respaldo por TTL si no está disponible.
+      }
+    }
   }
 }
 
-export async function executeDirectTool({ user, tool, args, preferences, signal }) {
+export async function executeDirectTool({ user, tool, args, preferences, signal, session = null }) {
   const definition = TOOL_REGISTRY[tool];
   ensure(definition, 400, 'Herramienta no registrada.');
+  const tag = sessionTag(session);
   const mode = preferences.mode || 'supervised';
   if (mode === 'assistant' && !['read', 'ui'].includes(definition.risk)) {
     throw new JarvisError(403, `El modo asistente no ejecuta acciones de tipo ${definition.risk}.`);
@@ -420,6 +451,7 @@ export async function executeDirectTool({ user, tool, args, preferences, signal 
   if (emergencyStatus(user.id).active) throw new JarvisError(423, 'La parada de emergencia está activa.');
   if (directRuns.has(user.id)) throw new JarvisError(409, 'Ya hay una herramienta directa en ejecución.');
   directRuns.set(user.id, controller);
+  let failed = false;
   try {
     const result = await executeStep({
       user,
@@ -430,10 +462,12 @@ export async function executeDirectTool({ user, tool, args, preferences, signal 
       prefs: preferences,
       signal: controller.signal,
       runId,
+      session: tag,
     });
     await audit({ userId: user.id, runId, tool, status: 'completed', detail: { direct: true, risk: definition.risk } });
     return { tool, runId, status: 'completed', summary: stepSummary({ id: tool, args: args || {} }, result), data: result.data ?? null, sources: result.sources || [] };
   } catch (error) {
+    failed = true;
     const cancelled = controller.signal.aborted;
     const reason = controller.signal.reason;
     const normalized = cancelled
@@ -450,6 +484,13 @@ export async function executeDirectTool({ user, tool, args, preferences, signal 
   } finally {
     signal?.removeEventListener('abort', forward);
     directRuns.delete(user.id);
+    if (tag && failed) {
+      try {
+        await callDesktop('session.cleanup', {}, new AbortController().signal, 15000, tag);
+      } catch {
+        // El scripts también limpia en `finally`; el TTL del agente es el respaldo.
+      }
+    }
   }
 }
 

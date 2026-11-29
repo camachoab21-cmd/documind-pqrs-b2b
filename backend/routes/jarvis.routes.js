@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authMiddleware } from '../middleware/auth.middleware.js';
 import {
   cancel,
+  cleanupSession,
   createRoutine,
   deletePreferences,
   deleteRoutine,
@@ -29,6 +30,7 @@ router.get('/status', getStatus);
 router.get('/tools', getTools);
 router.post('/run', run);
 router.post('/tool/:tool', tool);
+router.post('/session/cleanup', cleanupSession);
 router.get('/history', getHistory);
 router.get('/audit', getAudit);
 router.get('/preferences', getPreferencesHandler);

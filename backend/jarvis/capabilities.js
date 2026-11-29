@@ -105,7 +105,8 @@ export function toolManifest(registry, runtime = {}) {
   return Object.entries(registry).map(([id, definition]) => ({
     id,
     capability: definition.description,
-    parameters: Object.keys(definition.input || {}),
+    // `session` es infraestructura de pruebas: nunca entra al manifiesto.
+    parameters: Object.keys(definition.input || {}).filter((key) => key !== 'session'),
     risk: definition.risk,
     confirmation: definition.confirmation,
     available: id.startsWith('desktop.') ? runtime.desktopAvailable !== false : true,

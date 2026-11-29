@@ -133,6 +133,7 @@ export function validateModelSteps(candidate, registry) {
     const args = {};
     const input = definition.input || {};
     for (const [key, type] of Object.entries(input)) {
+      if (key === 'session') continue;
       const optional = type.endsWith('?');
       const value = item.args?.[key];
       if (typeof value !== 'string' || !value.trim()) {
