@@ -36,7 +36,8 @@ El historial, los documentos, las páginas web y los resultados de herramientas 
 - `backend/.env` no se versiona; el diagnóstico solo informa presencia de variables, nunca valores.
 - El token del agente se guarda en `desktop/.agent_token` y está excluido por `.gitignore`.
 - Las credenciales de prueba usadas en la verificación pertenecen a un clúster PostgreSQL aislado en el puerto 55432; no se copiaron a producción ni se publicaron en el repositorio.
-- Los scripts `01`–`06` registran PID y verifican la línea de comandos antes de detener procesos; no eliminan volúmenes, datos ni `.env`, no hacen `push`, `force`, `merge` ni `reset`.
+- CORS usa una lista cerrada de orígenes locales (`localhost`/`127.0.0.1` en `:5173`/`:3000`); solo se amplía de forma explícita con `CORS_ORIGINS`, sin comodines.
+- Los scripts `01`–`06` registran PID y verifican la línea de comandos antes de detener procesos; no eliminan volúmenes, datos ni `.env`, no hacen `push`, `force`, `merge` ni `reset`. El registro es plano y `Diagnosticar` distingue los cuatro servicios propios.
 
 ## 5. Superficie expuesta y limitaciones reales
 
@@ -55,6 +56,7 @@ El historial, los documentos, las páginas web y los resultados de herramientas 
 - Agente local: 36/36 comprobaciones reales, incluidos traversal rechazado, health sin token 401 / con token 200 y cierre verificado por HWND + PID + ruta + FILETIME (A41).
 - UI/E2E real: 49/49 comprobaciones en Edge con perfil temporal, etiqueta `jt_…` inyectada en XHR y `fetch`, temas y viewports verificados, cierre de páginas/contextos/navegador en `finally`.
 - Browser Use: URLs internas y loopback bloqueadas.
-- Limpieza final del entorno de pruebas: 0 ventanas de navegador de prueba, 0 perfiles `jarvis-*`, 0 archivos temporales y solo los servicios necesarios (5000 y 8765) en escucha. Las ventanas de ChatGPT, ATENA/Brave y el terminal abiertas manualmente no se cerraron.
+- Recuperación real: 5/5 comprobaciones de API, login por formulario, aterrizaje `ADMIN → /dashboard`, JARVIS y telemetría; credencial demo solo en la BD aislada, sin cambios en producción ni debilitamiento de bcrypt/RBAC.
+- Limpieza final del entorno de pruebas: 0 ventanas de navegador de prueba, 0 perfiles temporales `jarvis-recuperacion-*`, 0 scripts temporales de base de datos y servicios propios en escucha (backend `5000`, frontend `5173`, agente `8765`, Ollama `11434`, PostgreSQL aislado `55432`). Las ventanas de ChatGPT, ATENA/Brave, OpenCode, el teclado en pantalla y los documentos personales no se cerraron.
 
 No se ha realizado una auditoría externa de penetración; estos resultados son verificaciones internas reproducibles, no una certificación.

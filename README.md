@@ -14,7 +14,7 @@ Plataforma empresarial unificada para **Gestión Documental Inteligente (RAG + V
 | **Asistente RAG DocuMind** (`/chat`) | Consultas documentales con citas verificadas, comparación de contratos, circuito de falla rápido (`lastWorkingModel` + `AbortSignal.timeout(3000)` + warm-up `/api/documind/warmup`), y visión multimodal en chat. |
 | **Ingesta & Dashboard TI** (`/ingesta`, `/dashboard`) | Carga de PDF/DOCX/TXT, indexación vectorial en Pinecone / búsqueda léxica en PostgreSQL y telemetría operativa del sistema. |
 | **Automatización n8n / Express** (`/api/pqrs/*`, `/webhook/*`) | 5 flujos completos (`radicar-pqrs`, `consultar-pqrs`, `consultar-ticket`, `actualizar-ticket`, `calificar-ticket`) respaldados por 6 funciones PL/pgSQL y triggers duales en `database/init_db.sql`. |
-| **JARVIS AI** (`/jarvis`, `/api/jarvis/*`) | Asistente operativo con 16 herramientas validadas, memoria en PostgreSQL, proveedor Ollama local / Gemini opcional, confirmaciones de un solo uso, cancelación, parada de emergencia, rutinas, Browser Use y agente Windows en loopback. Ver [`docs/JARVIS_ARQUITECTURA.md`](docs/JARVIS_ARQUITECTURA.md). |
+| **JARVIS AI** (`/jarvis`, `/api/jarvis/*`) | Asistente operativo con 17 herramientas validadas, memoria en PostgreSQL, proveedor Ollama local / Gemini opcional, confirmaciones de un solo uso, cancelación, parada de emergencia, rutinas, Browser Use y agente Windows en loopback. Ver [`docs/JARVIS_ARQUITECTURA.md`](docs/JARVIS_ARQUITECTURA.md). |
 
 ---
 
@@ -25,24 +25,39 @@ Plataforma empresarial unificada para **Gestión Documental Inteligente (RAG + V
 01_INSTALAR.bat
 02_INICIAR_DOCUMIND_JARVIS.bat
 ```
-Los scripts numerados registran PID y solo detienen procesos iniciados por ellos; no eliminan bases de datos ni `.env`. Para diagnóstico, pruebas, parada segura y consulta de remotos: `04_DIAGNOSTICO.bat`, `03_EJECUTAR_PRUEBAS.bat`, `05_DETENER_SERVICIOS.bat`, `06_ACTUALIZAR.bat`.
+Los scripts numerados delegan en `scripts\documind_servicios.ps1`: detectan servicios ya activos por puerto, no duplican instancias, inician solo lo que falta (incluido Ollama), verifican salud HTTP y registran únicamente los PID propios en `%TEMP%\documind-jarvis\pids.json`. Solo detienen procesos registrados y verificados; no eliminan bases de datos ni `.env`. Para diagnóstico, pruebas, parada segura y actualización: `04_DIAGNOSTICO.bat`, `03_EJECUTAR_PRUEBAS.bat`, `05_DETENER_SERVICIOS.bat`, `06_ACTUALIZAR.bat`. Los servicios permanecen activos al cerrar la terminal de OpenCode.
+
+> **Entorno aislado verificado:** el backend usa `backend\.env` (local, ignoreado por Git) apuntando a PostgreSQL de demostración en `127.0.0.1:55432` (`pqrs_db` / `pqrs_user`), con `JWT_SECRET` aleatorio. No se modificó ni reinició la base en `:5432`. Para replicar, copiar `.env.example` a `.env` y ajustar `DB_PORT`, secretos y `CORS_ORIGINS`; nunca publicar valores reales.
 
 Servicios expuestos:
 - **Aplicación Principal (React + Vite):** `http://127.0.0.1:5173` (temas Daylight, Slate y Obsidian; botón **Recorrido Guiado**).
-- **JARVIS AI:** `http://127.0.0.1:5173/jarvis` (requiere iniciar sesión; agente local opcional en `127.0.0.1:8765`).
-- **Backend API REST (Express):** `http://localhost:5000/api/health`
+- **JARVIS AI:** `http://127.0.0.1:5173/jarvis` (requiere iniciar sesión; agente local en `127.0.0.1:8765`).
+- **Backend API REST (Express):** `http://127.0.0.1:5000/api/health`
+- **Ollama local:** `http://127.0.0.1:11434` con modelo `qwen3:4b` ya descargado (sin descargas automáticas).
 - **Portal Autónomo HTML:** `index.html` (compatible con `:5000` Express o simulador local `node tests/servidor_simulador.js` en `:5678`).
-- **Motor n8n & PostgreSQL 16:** `http://localhost:5678` y `localhost:5432` (`pqrs_db`).
+- **PostgreSQL:** `:55432` (demostración aislada) y `:5432` (instancia estándar, no usada por la recuperación). n8n `:5678` no está activo en local.
+
+CORS del backend queda limitado a una lista cerrada (`localhost`/`127.0.0.1` en `:5173`/`:3000`), ampliable solo mediante `CORS_ORIGINS`; no se usan comodines.
 
 ### Credenciales de Evaluación
 
+**Entorno aislado de recuperación (`:55432`), verificado por API y por formulario real:**
+
 | Rol / Perfil | Correo / Usuario | Contraseña de Prueba | Acceso |
 |---|---|---|---|
-| **Administrador Global** | `admin@documind.com` | `admin2026*!` (o `password_seguro_uts`) | Plataforma completa + Dashboard TI |
-| **Administrador Docente** | `wilson.admin@documind.com` | `admin2026*!` | Plataforma completa + Dashboard TI |
-| **Agente Soporte** | `agente@documind.com` | `agente2026*!` | Bandeja PQRS, Ingesta y Chat RAG |
-| **Legal / Financiero** | `diana.legal@documind.com` / `carlos.financiero@documind.com` | `legal2026*!` / `admin2026*!` | Repositorios departamentales RBAC |
-| **Supervisor Workspace (`index.html` / Simulador)** | `andrea.silva` (`andrea.silva@techflow.co`) | `SupervisorSoporte2026*` | Workspace Agente (Supervisor Soporte) |
+| **Administrador Global** | `admin@documind.com` | `Demo.DocuMind.2026!` | Plataforma completa + Dashboard TI (aterriza en `/dashboard`) |
+| **Prueba JARVIS** | `jarvis.prueba@documind.test` | `Demo.DocuMind.2026!` | JARVIS y herramientas autorizadas |
+
+Las credenciales históricas siguientes corresponden a documentación previa y **no fueron verificadas** en la base aislada; no deben usarse para dar por buena una sesión:
+
+| Rol / Perfil | Correo / Usuario | Contraseña documentada (sin verificar en `:55432`) |
+|---|---|---|
+| Administrador Docente | `wilson.admin@documind.com` | `admin2026*!` |
+| Agente Soporte | `agente@documind.com` | `agente2026*!` |
+| Legal / Financiero | `diana.legal@documind.com` / `carlos.financiero@documind.com` | `legal2026*!` / `admin2026*!` |
+| Supervisor Workspace (`index.html` / Simulador) | `andrea.silva` (`andrea.silva@techflow.co`) | `SupervisorSoporte2026*` |
+
+El script `frontend\verificar_recuperacion_ui.mjs` no contiene credenciales: exige `JARVIS_DEMO_PASSWORD` (y opcionalmente `JARVIS_DEMO_EMAIL`, `FRONTEND_URL`) desde el entorno.
 
 ---
 
@@ -68,7 +83,7 @@ Servicios expuestos:
 | [`docs/MATRIZ_ACEPTACION_DOCUMIND.md`](docs/MATRIZ_ACEPTACION_DOCUMIND.md) | Criterios de aceptación UAT y seguridad. |
 | [`STATUS_AUDIT.md`](STATUS_AUDIT.md) y [`ESTADO_ORQUESTACION.md`](ESTADO_ORQUESTACION.md) | Auditoría 360°, cierre de bugs (`BUG-001`..`BUG-005`) y registro de verificación final. |
 | [`docs/JARVIS_ARQUITECTURA.md`](docs/JARVIS_ARQUITECTURA.md) | Componentes, flujos, contratos y límites reales de JARVIS. |
-| [`docs/JARVIS_HERRAMIENTAS.md`](docs/JARVIS_HERRAMIENTAS.md) | Catálogo de 16 herramientas, riesgos, confirmaciones y proveedores. |
+| [`docs/JARVIS_HERRAMIENTAS.md`](docs/JARVIS_HERRAMIENTAS.md) | Catálogo de 17 herramientas, riesgos, confirmaciones y proveedores. |
 | [`docs/JARVIS_SEGURIDAD.md`](docs/JARVIS_SEGURIDAD.md) | Controles de auth/RBAC, SSRF, prompt injection, secretos y agente local. |
 | [`docs/JARVIS_PRUEBAS.md`](docs/JARVIS_PRUEBAS.md) | Matriz A01–A40, evidencia aislada, integraciones reales y pendientes. |
 | [`docs/JARVIS_ESTADO_DESARROLLO.md`](docs/JARVIS_ESTADO_DESARROLLO.md) | Estado actual, correcciones y limitaciones verificadas. |

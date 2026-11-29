@@ -5,7 +5,7 @@ Auditoría inicial: 2026-11-28, base `6d415d92a408e944cc75bfb0521e5fca3af2ed26`.
 
 ## 1. Estado actual
 
-JARVIS quedó implementado e integrado en el monolito modular Express/React. La plataforma es funcional y demostrable en el entorno local aislado. No se ha desplegado en producción ni se ha sincronizado con GitHub. El entorno de pruebas quedó cerrado: 0 ventanas de navegador de prueba, 0 perfiles `jarvis-*`, 0 archivos temporales, y únicamente los servicios necesarios en escucha (backend `5000` y agente `8765`). Las ventanas abiertas manualmente (ChatGPT, ATENA/Brave, terminal) no se cerraron.
+JARVIS quedó implementado e integrado en el monolito modular Express/React. La plataforma es funcional y demostrable en el entorno local aislado. No se ha desplegado en producción ni se ha sincronizado con GitHub. Tras la recuperación de 2026-11-29 permanecen en escucha backend `5000` (PID 900), frontend `5173` (PID 21188), agente `8765` (PID 6056), Ollama `11434` (PID 16728) y PostgreSQL `55432` (PID 22796); la instancia `5432` (PID 9444) no fue modificada. Los perfiles de navegador temporales se eliminan en `finally`; solo se conservan las capturas de evidencia documentadas en `%TEMP%\opencode\jarvis-ui`. No se cerraron ChatGPT, OpenCode, Brave/ATENA, el teclado en pantalla ni documentos personales.
 
 | Componente | Estado | Evidencia |
 |---|---|---|
@@ -18,7 +18,7 @@ JARVIS quedó implementado e integrado en el monolito modular Express/React. La 
 | Agente Windows | Implementado | Loopback, token, Host/Origin, allowlists, UI Automation, archivos seguros y limpieza verificada de recursos propios; 36/36 comprobaciones reales. |
 | Interfaz `/jarvis` | Implementada | Ruta lazy, HUD animado, telemetría, línea de tiempo, chat, herramientas, confirmaciones, temas y voz configurable; 49/49 comprobaciones reales. |
 | Automatizaciones | Implementadas | Rutinas persistidas y ejecución manual verificada; scheduler por intervalos con `America/Bogota`, opcional. |
-| Scripts `01`–`06` | Implementados | Instalar, iniciar, probar, diagnosticar, detener solo PID propios y actualizar sin fusionar ni hacer push. |
+| Scripts `01`–`06` | Implementados y recuperados | Delegación en `documind_servicios.ps1`: detección por puerto sin duplicados, arranque de Ollama, salud HTTP y registro plano de PID propios; `Diagnosticar` verifica los 4 servicios. |
 
 ## 2. Resultados de verificación
 
@@ -29,6 +29,8 @@ JARVIS quedó implementado e integrado en el monolito modular Express/React. La 
 - **Interfaz real:** 49/49 comprobaciones en 3 temas × 3 resoluciones y un recorrido E2E con lenguaje natural, confirmaciones, botones, parada de emergencia y navegación; sin errores de consola y 0 px de desbordamiento. Páginas, contextos y navegador se cierran en `finally` con timeout y fallback de kill.
 - **Compilación:** `npm run build` correcto (1841 módulos, `Jarvis` CSS 5,01 kB / JS 53,03 kB, `index` CSS 73,12 kB / JS 640,55 kB); único aviso de chunk principal mayor a 500 kB.
 - **URL local verificada:** `http://127.0.0.1:5173/jarvis` (backend `5000`, agente `8765`, PostgreSQL aislado `55432`, Ollama `11434`).
+- **Recuperación real (2026-11-29):** `backend\.env` local (gitignored) con `JWT_SECRET` aleatorio y BD aislada `:55432`; credencial demo `admin@documind.com` / `jarvis.prueba@documind.test` con `Demo.DocuMind.2026!` (solo en esa BD, sin debilitar bcrypt ni RBAC). Login por API y por formulario real verificado; `ADMIN` aterriza en `/dashboard`. Script `frontend\verificar_recuperacion_ui.mjs`: 5/5 con `JARVIS_DEMO_PASSWORD` desde entorno, sin secretos en el repositorio.
+- **Inferencia real desde JARVIS:** `/api/jarvis/run` devolvió `provider=ollama`, `model=qwen3:4b`, 17,5 s; la sesión de prueba se limpió por `/api/jarvis/session/cleanup`.
 
 La matriz completa A01–A40 y la distinción entre pruebas aisladas, integraciones reales y pendientes están en [`JARVIS_PRUEBAS.md`](JARVIS_PRUEBAS.md).
 
@@ -45,6 +47,9 @@ La matriz completa A01–A40 y la distinción entre pruebas aisladas, integracio
 - Errores `JarvisError` conservan su código cuando falla un plan de un solo paso, en lugar de enmascararse como 502.
 - Prueba visual ampliada con un recorrido E2E real desde el navegador y corregida para inyectar sesión y tema antes de que React monte.
 - Scripts heredados sin ruta personal de Docker ni cierre indiscriminado de procesos Node.
+- CORS: lista cerrada de orígenes locales (`localhost`/`127.0.0.1` en `:5173`/`:3000`) con ampliación explícita por `CORS_ORIGINS`; corregía el bloqueo real `No 'Access-Control-Allow-Origin' header` al llamar `/api/repositories` desde `127.0.0.1:5173`.
+- Redirección por rol: `App.jsx` ya no fuerza `/pqrs` al autenticar; respeta `ADMIN → /dashboard`, `SUPERVISOR/AGENTE → /pqrs` y `LEGAL/FINANCIERO/RECLUTADOR → /ingesta`.
+- Registro de PID: `LeerPids()` aplana registros antiguos anidados y `GuardarPids()` valida propiedades propias, de modo que `Diagnosticar` y `Detener` ven backend, frontend, agente y Ollama.
 
 ## 4. Pendiente y limitaciones reales
 

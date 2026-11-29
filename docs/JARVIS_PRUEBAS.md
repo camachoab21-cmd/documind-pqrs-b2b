@@ -12,7 +12,8 @@ Fecha de la última ejecución: 2026-11-29. Rama: `codex/documind-jarvis`. Base 
 | **Interfaz real** | Edge con perfil temporal explícito; la API se redirige al backend aislado interceptando XHR (axios) y `fetch`, y se inyecta la etiqueta de sesión antes de montar React. 3 temas × 3 resoluciones más un recorrido E2E de lenguaje natural, confirmaciones, botones, parada de emergencia y navegación. | 49/49 comprobaciones; capturas en `%TEMP%\opencode\jarvis-ui`. |
 | **Limpieza de recursos (A41)** | Cada script usa una etiqueta `jt_[0-9a-f]{8,32}`. El agente registra PID, HWND, FILETIME de creación, perfiles y archivos; cierra y libera solo recursos verificados como propios. El cierre se ejecuta en `finally` y ante errores, cancelaciones o señales; hay respaldo por TTL. | 0 ventanas vivas, 0 procesos huérfanos, 0 perfiles y 0 archivos temporales tras las tres verificaciones; inventario posterior sin CalculatorApp, Notepad ni WindowsCamera. |
 | **Selección de herramientas por HTTP** | `/api/jarvis/run` con JWT real: saludos, capacidades, apertura de cámara, rechazo de grabación/captura, estado del sistema, PQRS, documentos, búsqueda pública e instrucción ambigua. | 17 herramientas expuestas; la cámara abre la app sin activar el sensor; grabar o fotografiar se rechaza explícitamente. |
-| **Compilación** | `npm run build` en `frontend`. | 1841 módulos; `Jarvis` CSS 5,01 kB / JS 53,03 kB; `index` CSS 73,12 kB / JS 640,55 kB. Solo advertencia de chunk >500 kB. |
+| **Recuperación de servicios y login real** | `02_INICIAR_DOCUMIND_JARVIS.bat` contra servicios parcialmente caídos; API y formulario reales en Edge headless con perfil temporal. CORS con lista cerrada y redirección por rol corregidas. | `Diagnosticar` ve 4 PID propios; `verificar_recuperacion_ui.mjs` 5/5 con `JARVIS_DEMO_PASSWORD` desde entorno; `/api/health` y proxy `:5173/api/health` responden. |
+| **Compilación** | `npm run build` en `frontend`, ejecutado de nuevo tras las correcciones de CORS y redirección. | 1841 módulos; `Jarvis` CSS 5,01 kB / JS 53,03 kB; `index` CSS 73,12 kB / JS 640,77 kB. Solo advertencia de chunk >500 kB. |
 | **No ejecutado / pendiente** | Requiere credenciales o consentimiento que no están disponibles. | Gemini nube sin `GEMINI_API_KEY`; micrófono/voz interactiva; Docker daemon; PostgreSQL productivo. |
 
 > No se han usado simulaciones de IA ni resultados falsos. El proveedor `local` es un mensaje explícito de indisponibilidad, no una respuesta generada. Las capturas se comprobaron mediante el estado real del DOM y de Puppeteer; este entorno no dispone de análisis de imagen por píxeles, por lo que no se certifica una inspección visual humana de las mismas.
@@ -52,9 +53,21 @@ set BACKEND_URL=http://127.0.0.1:5002
 node probar_jarvis_visual.mjs
 ```
 
+Recuperación y login real contra los servicios ya levantados (sin credenciales en el repositorio):
+
+```bat
+set JARVIS_DEMO_EMAIL=admin@documind.com
+set JARVIS_DEMO_PASSWORD=<credencial-demo-de-la-BD-aislada>
+node frontend\verificar_recuperacion_ui.mjs
+```
+
+El perfil temporal `jarvis-recuperacion-*` se elimina en `finally`. `backend\.env` con la BD aislada en `:55432` y `JWT_SECRET` aleatorio es local y está gitignored; no se publica.
+
 Para la verificación se iniciaron instancias paralelas propias: backend en `5002` con `JARVIS_DESKTOP_URL=http://127.0.0.1:8766` y agente en `8766` con el intérprete `desktop/.venv` (que contiene `pywinauto`). Ambas se detuvieron al terminar; los servicios preexistentes quedaron intactos. Las credenciales de prueba se cambiaron solo en PostgreSQL aislado y no se versionaron.
 
-Las comprobaciones de lenguaje natural se repitieron con un script temporal no versionado contra `/api/jarvis/run` y un JWT real; no forman parte de la suite reproducible del repositorio.
+Las comprobaciones de lenguaje natural se repitieron con un script temporal no versionado contra `/api/jarvis/run` y un JWT real; no forman parte de la suite reproducible del repositorio. La verificación final de inferencia real devolvió `provider=ollama`, `model=qwen3:4b` en ~17,5 s y limpió la sesión `jt_` posteriormente.
+
+`LeerPids()` y `GuardarPids()` corrigen el registro anidado `{value, Count}` que impedía a `Diagnosticar`/`Detener` ver backend, frontend y Ollama. El archivo regenerado en `%TEMP%\documind-jarvis\pids.json` contiene cuatro entradas planas (backend, frontend, agente-local y ollama) y no se detuvo ningún servicio al verificarlo.
 
 ## 3. Matriz de requisitos A01–A40
 
