@@ -74,6 +74,87 @@ try {
       await page.close();
     }
   }
+
+  // Recorrido E2E: el lenguaje natural debe convertirse en herramientas reales
+  // y los controles visibles deben ejecutarse contra el backend, no simulados.
+  const page = await browser.newPage();
+  const e2eErrors = [];
+  page.on('pageerror', (error) => e2eErrors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') e2eErrors.push(message.text()); });
+  await page.setViewport({ width: 1440, height: 900 });
+  await page.evaluateOnNewDocument((data) => {
+    localStorage.setItem('documind_token', data.token);
+    localStorage.setItem('documind_user', JSON.stringify(data.user));
+    localStorage.setItem('documind_theme', 'obsidian');
+  }, { token: auth.token, user: auth.usuario });
+  await page.goto(base + '/jarvis', { waitUntil: 'networkidle2', timeout: 30000 });
+
+  const waitText = (needle, timeout = 20000) => page.waitForFunction(
+    (value) => document.body.innerText.toLowerCase().includes(value.toLowerCase()), { timeout }, needle);
+  const waitLastMessage = (needle, timeout = 20000) => page.waitForFunction((value) => {
+    const items = [...document.querySelectorAll('article')];
+    return items.length > 0 && items[items.length - 1].innerText.includes(value);
+  }, { timeout }, needle);
+  const clickButton = async (label) => {
+    const found = await page.evaluate((text) => {
+      const button = [...document.querySelectorAll('button')].find((item) => item.innerText.trim().includes(text));
+      if (!button) return false;
+      button.click();
+      return true;
+    }, label);
+    if (!found) throw new Error(`No se encontró el botón «${label}».`);
+  };
+  const submit = async (text) => {
+    await page.type('#jarvis-input', text);
+    await page.click('button[aria-label="Enviar instrucción"]');
+  };
+
+  await page.waitForSelector('.jarvis-core', { timeout: 10000 });
+  await waitText('RAM libre');
+  check('A34 HUD con núcleo animado y telemetría real', (await page.$('.jarvis-core')) !== null);
+
+  await submit('¿Qué puedes hacer?');
+  await waitText('Mis capacidades reales son:');
+  check('A04/A40 capacidades describen herramientas reales desde la UI',
+    /Cámara de Windows/.test(await page.evaluate(() => document.body.innerText)));
+
+  await submit('Abre la cámara');
+  await waitLastMessage('Solo se abrió la aplicación');
+  check('A11 lenguaje natural abre la Cámara sin capturar dispositivo',
+    /Abrir aplicación autorizada|desktop\.app\.open/.test(await page.evaluate(() => document.body.innerText)));
+
+  await clickButton('Límites de privacidad');
+  await waitLastMessage('No puedo activar el sensor');
+  check('A39 límites sensibles visibles y verificados', true);
+
+  await submit('ir al dashboard');
+  await page.waitForFunction(() => location.pathname === '/dashboard', { timeout: 15000 });
+  check('A09 navegación autorizada ejecutada desde lenguaje natural', true);
+  await page.goBack({ waitUntil: 'networkidle2' });
+  await page.waitForSelector('#jarvis-input');
+
+  await submit('busca información actualizada en Internet sobre PQRS');
+  await waitText('Confirmación requerida');
+  check('A27 confirmación visible antes de consulta externa',
+    /Buscar en Internet/.test(await page.evaluate(() => document.body.innerText)));
+  await clickButton('Rechazar');
+  await waitText('Acción rechazada');
+  check('A27 rechazo cancela la operación sin ejecutarla', true);
+
+  await clickButton('Herramientas');
+  await clickButton('Estado del PC');
+  await waitText('RAM total');
+  check('A12 botón de herramienta ejecuta telemetría real', true);
+
+  await clickButton('Parada de emergencia');
+  await waitText('Parada de emergencia activada');
+  check('A29 parada de emergencia desde la UI', true);
+  await clickButton('Restablecer');
+  await waitText('Parada de emergencia restablecida');
+  check('A29 restablecimiento desde la UI', true);
+  check('A34 recorrido E2E sin errores de ejecución', e2eErrors.length === 0, e2eErrors.slice(0, 2).join(' | '));
+  await page.screenshot({ path: path.join(shots, 'jarvis-e2e-final.png'), fullPage: false });
+  await page.close();
 } finally {
   await browser.close();
 }

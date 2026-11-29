@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { jarvis, messageFor } from '../services/jarvis';
 import useJarvisVoice from '../components/useJarvisVoice';
+import { HudCore, PipelineTimeline, RadioBadge, TelemetryStrip } from '../components/JarvisHud';
 import { useAuth } from '../context/AuthContext';
 
 const DEFAULT_PREFS = {
@@ -207,6 +208,7 @@ export default function Jarvis() {
   const [toolConfirmation, setToolConfirmation] = useState(null);
   const [toolBusy, setToolBusy] = useState(false);
   const [toolForm, setToolForm] = useState({ query: '', directory: '', path: '', content: '', url: '', text: '' });
+  const [telemetry, setTelemetry] = useState(null);
   const [error, setError] = useState('');
   const scrollRef = useRef(null);
 
@@ -231,11 +233,30 @@ export default function Jarvis() {
     }
   }, []);
 
+  const refreshTelemetry = useCallback(async () => {
+    if (!status?.desktop?.available) {
+      setTelemetry(null);
+      return;
+    }
+    try {
+      const data = await jarvis.runTool('desktop.system.status', {});
+      setTelemetry(data.data || null);
+    } catch {
+      setTelemetry(null);
+    }
+  }, [status?.desktop?.available]);
+
   useEffect(() => {
     refreshStatus();
     const timer = window.setInterval(refreshStatus, 30000);
     return () => window.clearInterval(timer);
   }, [refreshStatus]);
+
+  useEffect(() => {
+    refreshTelemetry();
+    const timer = window.setInterval(refreshTelemetry, 60000);
+    return () => window.clearInterval(timer);
+  }, [refreshTelemetry]);
 
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -249,6 +270,10 @@ export default function Jarvis() {
   const desktop = status?.desktop;
   const providers = status?.providers;
   const emergency = status?.emergency?.active;
+  const liveSteps = useMemo(() => {
+    const last = [...messages].reverse().find((item) => item.role === 'assistant' && item.steps?.length);
+    return last?.steps || [];
+  }, [messages]);
 
   const addMessage = (message) => setMessages((current) => [...current, { id: crypto.randomUUID?.() || String(Date.now() + Math.random()), at: new Date().toISOString(), ...message }]);
 
@@ -284,8 +309,11 @@ export default function Jarvis() {
           meta: { provider: data.provider, model: data.model, durationMs: data.durationMs, status: data.status },
         });
         if (prefs.autoSpeak && data.answer) voice.speak(data.answer.slice(0, 1200));
+        const target = data.actions?.find((action) => action.type === 'navigate')?.path;
+        if (target) window.setTimeout(() => navigate(target), 250);
       }
       refreshStatus();
+      refreshTelemetry();
     } catch (err) {
       const message = messageFor(err);
       setError(message);
@@ -450,16 +478,25 @@ export default function Jarvis() {
   const composerDisabled = busy || emergency;
   const suggestions = useMemo(() => [
     '¿Qué puedes hacer?',
+    'Abre la cámara',
     'Consulta las PQRS críticas próximas a vencer',
     'Dime cuánta RAM está usando mi computador',
-    'Abre la calculadora',
     'Busca información actualizada en Internet sobre PQRS',
   ], []);
 
   return (
     <div className={`mx-auto grid w-full max-w-[1500px] gap-4 p-3 sm:p-5 ${prefs.compact ? 'text-[13px]' : ''}`}>
-      <header className="flex flex-col gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <Core stage={busy ? 'executing' : voice.stage} audioActive={voice.audioActive} />
+      <HudCore stage={error ? 'error' : voice.stage} audioActive={voice.audioActive} busy={busy} steps={liveSteps} error={!!error} />
+
+      <TelemetryStrip telemetry={telemetry} available={!!desktop?.available} detail={desktop?.detail} />
+
+      <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <RadioBadge label={`PostgreSQL ${status?.database?.available ? 'OK' : 'OFF'}`} />
+          <RadioBadge label={`Ollama ${providers?.ollama?.available ? providers.ollama.model : 'OFF'}`} />
+          <RadioBadge label={`Gemini ${providers?.gemini?.configured ? 'LISTO' : 'SIN CLAVE'}`} />
+          <RadioBadge label={`Agente ${desktop?.available ? 'CONECTADO' : 'OFF'}`} />
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => voice.listen(false)} disabled={!voice.canListen || busy}
             className="inline-flex items-center gap-2 rounded-xl border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-bg-main)] disabled:opacity-40"
@@ -651,24 +688,40 @@ export default function Jarvis() {
             {tab === 'chat' ? (
               <div className="space-y-3 text-xs">
                 <div className="rounded-xl border border-[var(--color-border)] p-3">
-                  <p className="font-semibold">Estado del agente</p>
-                  <p className="mt-1 text-[var(--color-text-muted)]">{status?.active?.active ? 'Ejecución activa desde ' + new Date(status.active.startedAt).toLocaleTimeString() : 'Sin ejecuciones activas.'}</p>
-                  <p className="mt-1 text-[var(--color-text-muted)]">Confirmaciones pendientes: {status?.pendingConfirmations ?? 0}</p>
-                  <p className="mt-1 text-[var(--color-text-muted)]">Programador de rutinas: {status?.scheduler ? 'habilitado' : 'deshabilitado'}</p>
+                  <div className="flex items-center justify-between">
+                    <p className="font-semibold">Ejecución en tiempo real</p>
+                    <span className="text-[10px] text-[var(--color-text-subtle)]">{status?.active?.active ? 'ACTIVA' : 'INACTIVA'}</span>
+                  </div>
+                  <div className="mt-2"><PipelineTimeline steps={liveSteps} busy={busy} /></div>
+                </div>
+                <div className="rounded-xl border border-[var(--color-border)] p-3">
+                  <p className="font-semibold">Aplicaciones autorizadas</p>
+                  <p className="mt-1 text-[var(--color-text-muted)]">
+                    {desktop?.apps?.length ? desktop.apps.map((app) => app.label || app.key).join(' · ') : 'El agente no informó aplicaciones.'}
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {(desktop?.apps || []).filter((app) => app.installed !== false).slice(0, 8).map((app) => (
+                      <button key={app.key} type="button" disabled={busy || !desktop?.available} onClick={() => execute(`Abre la ${app.label || app.key}`)}
+                        className="rounded-full border border-[var(--color-border)] px-2.5 py-1 text-[11px] font-semibold hover:border-[var(--color-accent)] disabled:opacity-40">
+                        Abrir {app.label || app.key}
+                      </button>
+                    ))}
+                    <button type="button" disabled={busy} onClick={() => execute('graba con la cámara')}
+                      className="rounded-full border border-rose-500/40 px-2.5 py-1 text-[11px] font-semibold text-rose-500 disabled:opacity-40">
+                      Límites de privacidad
+                    </button>
+                  </div>
                 </div>
                 <div className="rounded-xl border border-[var(--color-border)] p-3">
                   <p className="font-semibold">Capacidades verificables</p>
                   <ul className="mt-1 space-y-1 text-[var(--color-text-muted)]">
                     <li>· Consulta PQRS, SLA y documentos autorizados.</li>
-                    <li>· Búsqueda pública con confirmación y fuentes.</li>
-                    <li>· Estado real del computador y aplicaciones permitidas.</li>
-                    <li>· Archivos dentro de directorios autorizados.</li>
-                    <li>· Navegador aislado y UI Automation.</li>
+                    <li>· Búsqueda pública y navegador aislado con confirmación.</li>
+                    <li>· Monitorización real de CPU, RAM, disco y batería.</li>
+                    <li>· Apertura de apps permitidas sin acceso a dispositivos sensibles.</li>
+                    <li>· Archivos, UI Automation y rutinas con auditoría.</li>
                   </ul>
-                </div>
-                <div className="rounded-xl border border-[var(--color-border)] p-3">
-                  <p className="font-semibold">Herramientas registradas</p>
-                  <p className="mt-1 text-[var(--color-text-muted)]">{status?.tools?.length || 0} herramientas con validación de argumentos y auditoría.</p>
+                  <p className="mt-2 text-[10px] text-[var(--color-text-subtle)]">{status?.tools?.length || 0} herramientas registradas · {status?.pendingConfirmations ?? 0} confirmaciones pendientes.</p>
                 </div>
               </div>
             ) : null}
