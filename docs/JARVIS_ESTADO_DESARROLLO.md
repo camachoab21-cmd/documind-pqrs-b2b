@@ -1,21 +1,63 @@
 # Estado de desarrollo: DocuMind + JARVIS
 
-Fecha de auditoría inicial: 2026-11-28. Base: `6d415d92a408e944cc75bfb0521e5fca3af2ed26`.
+Auditoría inicial: 2026-11-28, base `6d415d92a408e944cc75bfb0521e5fca3af2ed26`.
+Última actualización: 2026-11-29, rama `codex/documind-jarvis`, base de trabajo `94b97a8`.
 
-## Comprobado
+## 1. Estado actual
+
+JARVIS quedó implementado e integrado en el monolito modular Express/React. La plataforma es funcional y demostrable en el entorno local aislado. No se ha desplegado en producción ni se ha sincronizado con GitHub.
+
+| Componente | Estado | Evidencia |
+|---|---|---|
+| Gateway `/api/jarvis/*` | Implementado | JWT, RBAC, rate limits, validación estricta, 16 herramientas expuestas. |
+| Núcleo y orquestador | Implementado | Planes acotados, confirmaciones de un solo uso, cancelación, parada de emergencia, auditoría y plazos configurables. |
+| Memoria PostgreSQL | Implementada | `jarvis_001.sql` + `ensureSchema()` idempotente; preferencias, turnos, auditoría y rutinas persistidas e integradas. |
+| Proveedores | Implementados | Ollama local verificado con `qwen3:4b`; Gemini existente reutilizado, sin clave en este entorno. No hay IA simulada. |
+| Browser Use | Implementado | Edge aislado con `puppeteer-core`; título real de `example.com`, SSRF bloqueado. |
+| Agente Windows | Implementado | Loopback, token, Host/Origin, allowlists, UI Automation y archivos seguros; 27/27 comprobaciones reales. |
+| Interfaz `/jarvis` | Implementada | Ruta lazy, chat, herramientas, confirmaciones, estados, temas y voz configurable; 36/36 comprobaciones visuales. |
+| Automatizaciones | Implementadas | Rutinas persistidas y ejecución manual verificada; scheduler por intervalos con `America/Bogota`, opcional. |
+| Scripts `01`–`06` | Implementados | Instalar, iniciar, probar, diagnosticar, detener solo PID propios y actualizar sin fusionar ni hacer push. |
+
+## 2. Resultados de verificación
+
+- **Aislado:** 9 suites / 153 pruebas del backend con PostgreSQL inaccesible y sin claves externas.
+- **Integración real:** 56/56 comprobaciones contra backend, PostgreSQL aislado, Ollama y agente local.
+- **Agente local:** 27/27 comprobaciones reales de CPU/RAM/disco/batería, archivos, aplicaciones y UI Automation.
+- **Interfaz real:** 36/36 comprobaciones en 3 temas × 3 resoluciones, sin errores de consola y 0 px de desbordamiento.
+- **Compilación:** `npm run build` correcto (1839 módulos, chunk `Jarvis` ≈44 kB, principal 640,40 kB); único aviso de chunk principal mayor a 500 kB.
+- **URL local verificada:** `http://127.0.0.1:5173/jarvis` (backend `5000`, agente `8765`, PostgreSQL aislado `55432`, Ollama `11434`).
+
+La matriz completa A01–A40 y la distinción entre pruebas aisladas, integraciones reales y pendientes están en [`JARVIS_PRUEBAS.md`](JARVIS_PRUEBAS.md).
+
+## 3. Correcciones relevantes durante la recuperación
+
+- RAG IDOR en `chat.controller.js`: validación de propiedad del hilo antes de consultar el modelo.
+- Autenticación fail-closed: eliminadas contraseña alternativa y acceso de demostración ante fallo de base de datos.
+- `db.query()` no añade `RETURNING id` cuando el INSERT ya declara su propio `RETURNING`; `savePreferences` usa `RETURNING user_id`.
+- Cancelación y parada de emergencia ampliadas a herramientas directas con errores 499 auditados.
+- UWP/ApplicationFrameHost y COM STA corregidos en el agente; control `Document` del Bloc de notas moderno soportado.
+- Prueba visual corregida para inyectar sesión y tema antes de que React monte.
+- Scripts heredados sin ruta personal de Docker ni cierre indiscriminado de procesos Node.
+- Inferencia local con `think:false` y salida JSON de un campo `answer`: evita exponer razonamiento interno y reduce latencia. El mensaje de indisponibilidad se excluye del historial enviado al modelo.
+- Errores `JarvisError` conservan su código cuando falla un plan de un solo paso, en lugar de enmascararse como 502.
+
+## 4. Pendiente y limitaciones reales
+
+- Gemini nube requiere `GEMINI_API_KEY` y consentimiento explícito; no se ha ejecutado inferencia real ni se simulará sin clave.
+- Voz y micrófono requieren prueba interactiva con Web Speech API; dependen del navegador.
+- Docker daemon y credenciales de PostgreSQL productivo no estuvieron disponibles; no se aplicaron migraciones a producción.
+- No se realizaron auditoría externa de penetración, compras, despliegue, push ni merge.
+- Ollama en CPU puede dejar una generación atascada si el cliente aborta; se reinició el servicio local con autorización y quedó documentado.
+
+## 5. Historial de la auditoría inicial (2026-11-28)
 
 - La copia original estaba en `fix/estabilizacion-final-documind` sin cambios Git registrados ni archivos no ignorados sin seguimiento. Los archivos ignorados no fueron inventariados ni modificados.
-- Los cinco commits más recientes consultados de ambos repositorios coinciden; la rama listada en GitHub para ambos es `main`. No se realizó ninguna sincronización ni escritura en GitHub.
-- Antes de la corrección, 137 pruebas del backend pasaron sin acceso a PostgreSQL ni claves externas. Esto incluía expectativas de autenticación inseguras.
-- Se reprodujeron dos vías de autenticación indebida: contraseña alternativa distinta al hash y acceso de demostración ante fallo de base de datos. La rama de desarrollo elimina ambas rutas y conserva la verificación bcrypt.
-- Después de la corrección, 140 pruebas del backend pasaron con PostgreSQL deliberadamente inaccesible y sin claves de Gemini ni Pinecone. Son pruebas aisladas; no certifican servicios reales, interfaz ni despliegue.
+- Los cinco commits más recientes consultados de ambos repositorios coincidían; la rama listada en GitHub para ambos era `main`. No se realizó sincronización ni escritura en GitHub.
+- Antes de la corrección, 137 pruebas del backend pasaban sin PostgreSQL ni claves externas, incluidas expectativas de autenticación inseguras.
+- Se reprodujeron dos vías de autenticación indebida: contraseña alternativa distinta al hash y acceso de demostración ante fallo de base de datos. La rama de desarrollo las elimina y conserva bcrypt.
+- Después de la corrección inicial, 140 pruebas pasaban con PostgreSQL inaccesible; ese resultado no certificaba servicios reales, interfaz ni despliegue.
 
-## Pendiente
+## 6. Reproducción de pruebas aisladas en Windows
 
-JARVIS y sus integraciones de voz, memoria, herramientas, navegación, automatizaciones, Ollama y control de Windows aún no están implementados ni verificados. También están pendientes la auditoría integral, revisión de dependencias, validación con PostgreSQL y proveedores reales, pruebas E2E y documentación completa. No activar la aplicación en producción basándose en este resultado parcial.
-
-OpenCode, Ollama, Aider y Cline no se encontraron en el PATH de la sesión. No se verificó su disponibilidad fuera del PATH ni se instalaron.
-
-## Reproducción de pruebas aisladas en Windows
-
-En `backend`, instalar dependencias de `package-lock.json` con `npm ci --ignore-scripts`. En una consola `cmd`, definir un secreto de prueba `JWT_SECRET`, `NODE_ENV=test`, `DB_HOST=127.0.0.1`, `DB_PORT=1` y dejar vacías las claves externas. Ejecutar `npm test -- --runInBand --silent`. Esta configuración no prueba una conexión real a PostgreSQL. Las pruebas crean y limpian archivos de prueba en el directorio `uploads` del checkout: usarlas únicamente en una copia aislada sin datos del usuario.
+En `backend`, instalar dependencias desde `package-lock.json` con `npm ci --ignore-scripts`. En una consola `cmd`, definir `JWT_SECRET`, `NODE_ENV=test`, `DB_HOST=127.0.0.1`, `DB_PORT=1` y dejar vacías las claves externas. Ejecutar `npm test -- --runInBand --silent`. Esta configuración no prueba una conexión real a PostgreSQL; las pruebas crean y limpian archivos en `uploads` del checkout, por lo que deben ejecutarse en una copia aislada sin datos del usuario.

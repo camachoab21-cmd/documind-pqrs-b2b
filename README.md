@@ -14,6 +14,7 @@ Plataforma empresarial unificada para **Gestión Documental Inteligente (RAG + V
 | **Asistente RAG DocuMind** (`/chat`) | Consultas documentales con citas verificadas, comparación de contratos, circuito de falla rápido (`lastWorkingModel` + `AbortSignal.timeout(3000)` + warm-up `/api/documind/warmup`), y visión multimodal en chat. |
 | **Ingesta & Dashboard TI** (`/ingesta`, `/dashboard`) | Carga de PDF/DOCX/TXT, indexación vectorial en Pinecone / búsqueda léxica en PostgreSQL y telemetría operativa del sistema. |
 | **Automatización n8n / Express** (`/api/pqrs/*`, `/webhook/*`) | 5 flujos completos (`radicar-pqrs`, `consultar-pqrs`, `consultar-ticket`, `actualizar-ticket`, `calificar-ticket`) respaldados por 6 funciones PL/pgSQL y triggers duales en `database/init_db.sql`. |
+| **JARVIS AI** (`/jarvis`, `/api/jarvis/*`) | Asistente operativo con 16 herramientas validadas, memoria en PostgreSQL, proveedor Ollama local / Gemini opcional, confirmaciones de un solo uso, cancelación, parada de emergencia, rutinas, Browser Use y agente Windows en loopback. Ver [`docs/JARVIS_ARQUITECTURA.md`](docs/JARVIS_ARQUITECTURA.md). |
 
 ---
 
@@ -21,10 +22,14 @@ Plataforma empresarial unificada para **Gestión Documental Inteligente (RAG + V
 
 ### Arranque del Entorno Unificado (Windows)
 ```bat
-.\iniciar_documind_pqrs.bat
+01_INSTALAR.bat
+02_INICIAR_DOCUMIND_JARVIS.bat
 ```
+Los scripts numerados registran PID y solo detienen procesos iniciados por ellos; no eliminan bases de datos ni `.env`. Para diagnóstico, pruebas, parada segura y consulta de remotos: `04_DIAGNOSTICO.bat`, `03_EJECUTAR_PRUEBAS.bat`, `05_DETENER_SERVICIOS.bat`, `06_ACTUALIZAR.bat`.
+
 Servicios expuestos:
-- **Aplicación Principal (React + Vite):** `http://localhost:5173` (tema Claro Empresarial `#F8FAFC` con botón **Recorrido Guiado** y selector Claro/Oscuro).
+- **Aplicación Principal (React + Vite):** `http://127.0.0.1:5173` (temas Daylight, Slate y Obsidian; botón **Recorrido Guiado**).
+- **JARVIS AI:** `http://127.0.0.1:5173/jarvis` (requiere iniciar sesión; agente local opcional en `127.0.0.1:8765`).
 - **Backend API REST (Express):** `http://localhost:5000/api/health`
 - **Portal Autónomo HTML:** `index.html` (compatible con `:5000` Express o simulador local `node tests/servidor_simulador.js` en `:5678`).
 - **Motor n8n & PostgreSQL 16:** `http://localhost:5678` y `localhost:5432` (`pqrs_db`).
@@ -62,3 +67,8 @@ Servicios expuestos:
 | [`docs/ESTADO_PRODUCCION_ORACLE.md`](docs/ESTADO_PRODUCCION_ORACLE.md) | Estado de despliegue productivo en Oracle Cloud Always Free. |
 | [`docs/MATRIZ_ACEPTACION_DOCUMIND.md`](docs/MATRIZ_ACEPTACION_DOCUMIND.md) | Criterios de aceptación UAT y seguridad. |
 | [`STATUS_AUDIT.md`](STATUS_AUDIT.md) y [`ESTADO_ORQUESTACION.md`](ESTADO_ORQUESTACION.md) | Auditoría 360°, cierre de bugs (`BUG-001`..`BUG-005`) y registro de verificación final. |
+| [`docs/JARVIS_ARQUITECTURA.md`](docs/JARVIS_ARQUITECTURA.md) | Componentes, flujos, contratos y límites reales de JARVIS. |
+| [`docs/JARVIS_HERRAMIENTAS.md`](docs/JARVIS_HERRAMIENTAS.md) | Catálogo de 16 herramientas, riesgos, confirmaciones y proveedores. |
+| [`docs/JARVIS_SEGURIDAD.md`](docs/JARVIS_SEGURIDAD.md) | Controles de auth/RBAC, SSRF, prompt injection, secretos y agente local. |
+| [`docs/JARVIS_PRUEBAS.md`](docs/JARVIS_PRUEBAS.md) | Matriz A01–A40, evidencia aislada, integraciones reales y pendientes. |
+| [`docs/JARVIS_ESTADO_DESARROLLO.md`](docs/JARVIS_ESTADO_DESARROLLO.md) | Estado actual, correcciones y limitaciones verificadas. |

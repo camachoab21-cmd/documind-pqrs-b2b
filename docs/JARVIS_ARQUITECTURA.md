@@ -1,0 +1,95 @@
+# JARVIS AI — Arquitectura e integración en DocuMind & PQRS B2B
+
+Estado: implementación integrada en la rama `codex/documind-jarvis`. Este documento describe código existente, no un diseño aspiracional.
+
+## 1. Objetivo y Decisiones
+
+JARVIS es un asistente de operaciones dentro del monolito modular Express/React de DocuMind. No se incorporaron microservicios innecesarios: el núcleo, el gateway, la memoria, las automatizaciones y los conectores son módulos del mismo backend. El agente de Windows es el único proceso auxiliar y escucha exclusivamente en `127.0.0.1`.
+
+Decisiones arquitectónicas relevantes:
+
+1. **Política en código, no en prompts.** Permisos, riesgo y confirmación se definen en `TOOL_REGISTRY` (`backend/jarvis/tools.js`) y se validan en el servidor.
+2. **Plan acotado.** El texto del usuario se convierte en un plan determinista de herramientas registradas (máximo 8 pasos). No se ejecuta código generado por el modelo.
+3. **Proveedor intercambiable.** Gemini existente y Ollama local opcional. Sin clave o modelo local disponible, JARVIS informa el estado real y mantiene herramientas deterministas; no simula IA.
+4. **Persistencia PostgreSQL.** Esquema `database/migrations/jarvis_001.sql` más `ensureSchema()` idempotente en el arranque.
+5. **Agente local con privilegios mínimos.** Lista cerrada de aplicaciones, directorios permitidos, token de vinculación y validación de `Host`/`Origin`.
+6. **Navegación pública y acceso local separados.** SSRF protege el conector público; el agente local y Ollama son conectores específicos con destinos fijos en loopback.
+
+## 2. Componentes
+
+| Componente | Archivos | Responsabilidad |
+|---|---|---|
+| Gateway HTTP | `backend/routes/jarvis.routes.js`, `backend/jarvis/controller.js` | Auth JWT, RBAC derivado de sesión, rate limiting, validación estricta de argumentos, manejo de errores. |
+| Núcleo/orquestador | `backend/jarvis/orchestrator.js` | Ejecución con `runId`, plazos, cancelación, parada de emergencia, confirmaciones de un solo uso y auditoría. |
+| Política | `backend/jarvis/policy.js` | Errores tipados, normalización de texto, roles operativos, comprobaciones de autorización. |
+| Registro de herramientas | `backend/jarvis/tools.js` | 16 herramientas con esquema de entrada, riesgo, tiempo límite y confirmación. Planificador acotado; consultas PQRS y documentales con filtros de usuario/departamento. |
+| Proveedores | `backend/jarvis/models.js` | Gemini existente (con consentimiento explícito para nube) y Ollama local descubierto vía `/api/tags` y `/api/show`. Instrucciones de no confiar en datos externos. |
+| Web y Browser | `backend/jarvis/web.js`, `backend/jarvis/browser.js` | Búsqueda en fuente pública autorizada, extracción de texto, navegación con Edge aislado mediante `puppeteer-core`, perfil temporal y protección SSRF. |
+| Agente local | `backend/jarvis/desktop.js`, `desktop/jarvis_desktop.py`, `desktop/windows_tools.py`, `desktop/safe_files.py` | Comunicación loopback autenticada; estado real del equipo, aplicaciones permitidas, archivos autorizados y UI Automation. |
+| Memoria | `backend/jarvis/store.js` | Preferencias, turnos, eventos de auditoría y estado de salud de PostgreSQL. |
+| Automatizaciones | `backend/jarvis/routines.js` | Rutinas PQRS persistentes, ejecución manual y programación opcional con `America/Bogota`. |
+| Interfaz | `frontend/src/pages/Jarvis.jsx`, `frontend/src/services/jarvis.js`, `frontend/src/components/useJarvisVoice.js` | Chat, historial, herramientas, confirmaciones, planes, estados, voz configurable y selector de proveedor. Ruta lazy `/jarvis`. |
+
+## 3. Flujo de una solicitud
+
+```
+Usuario (React /jarvis, JWT)
+        |
+        v
+Gateway Express  --- verifica token, rol, cuerpo y límite de frecuencia
+        |
+        v
+Orquestador      --- runId, modo, emergencia, concurrencia, plan acotado
+        |
+        +--> herramientas registradas (PQRS, documentos, web, navegador, desktop)
+        |       |-- validan argumentos y permisos en servidor
+        |       |-- acciones sensibles: 202 + confirmationId -> consumo único
+        |       `-- resultado estructurado o error estructurado
+        |
+        +--> proveedor de inferencia (Ollama local / Gemini con consentimiento)
+        |
+        v
+Auditoría + PostgreSQL (turnos, preferencias, eventos)
+        |
+        v
+Respuesta con estado, pasos, fuentes y proveedor real utilizado
+```
+
+Contrato de respuesta de `/api/jarvis/run`: `status`, `runId`, `turnId`, `answer`, `sources`, `actions`, `steps`, `provider`, `model`, `mode`, `startedAt`, `finishedAt`, `durationMs`. Los pasos incluyen `id`, `name`, `status`, `durationMs`, `summary`, `sources` y `data` cuando aplica.
+
+Contrato de herramienta directa `POST /api/jarvis/tool/:tool`: cuerpo `{ args, confirmationId? }`. Una acción sensible responde `202` con `confirmation` (`id`, `tool`, `summary`, `expiresAt`); la aprobación se consume una sola vez y exige el mismo usuario, herramienta y argumentos.
+
+## 4. Modelo de datos JARVIS
+
+| Tabla | Contenido |
+|---|---|
+| `jarvis_preferences` | Preferencias por `user_id` (modo, proveedor, voz, idioma, activación). |
+| `jarvis_turns` | Historial de conversación por usuario con `run_id`, prompt, respuesta y pasos. |
+| `jarvis_audit` | Eventos por usuario, herramienta, estado, duración y resultado resumido. |
+| `jarvis_routines` | Rutinas con frecuencia en minutos, estado, próxima ejecución y último resultado. |
+| `jarvis_routine_runs` | Historial de ejecuciones de rutinas. |
+
+La migración es idempotente y no destructiva. `ensureSchema()` se ejecuta en cada arranque del servidor y conserva datos existentes.
+
+## 5. Autonomía y estados
+
+- **Asistente:** conversación, análisis, consultas autorizadas y propuestas; sin modificaciones.
+- **Supervisado (predeterminado):** ejecuta herramientas permitidas y pide confirmación para acciones sensibles.
+- **Automatización autorizada:** rutinas previamente creadas y activadas por el usuario, con frecuencia y permisos vigentes.
+
+Estados visibles en la interfaz: disponible, escuchando, procesando, planificando, ejecutando, esperando autorización, respondiendo, completado, cancelado, error y desconectado.
+
+## 6. Arranque y pruebas
+
+Scripts Windows numerados: `01_INSTALAR.bat`, `02_INICIAR_DOCUMIND_JARVIS.bat`, `03_EJECUTAR_PRUEBAS.bat`, `04_DIAGNOSTICO.bat`, `05_DETENER_SERVICIOS.bat`, `06_ACTUALIZAR.bat`. La lógica compartida está en `scripts/documind_servicios.ps1`; registra PID verificables y solo detiene procesos iniciados por el propio script.
+
+Verificación detallada: [`JARVIS_PRUEBAS.md`](JARVIS_PRUEBAS.md), [`JARVIS_HERRAMIENTAS.md`](JARVIS_HERRAMIENTAS.md), [`JARVIS_SEGURIDAD.md`](JARVIS_SEGURIDAD.md) y [`JARVIS_ESTADO_DESARROLLO.md`](JARVIS_ESTADO_DESARROLLO.md).
+
+## 7. Limitaciones reales
+
+- Sin `GEMINI_API_KEY` no hay inferencia Gemini; sin modelo Ollama local no hay conversación generativa. El proveedor `local` es un mensaje honesto de indisponibilidad, no un modelo.
+- Los modelos locales disponibles pueden ser lentos en CPU; el tiempo máximo de una ejecución está acotado y una tarea que lo excede se cancela y se registra como error 504.
+- La voz usa Web Speech API del navegador; requiere micrófono y permiso del usuario, y puede depender de servicios del navegador. No se ha certificado en todos los navegadores.
+- El agente local solo existe en Windows; en otros sistemas JARVIS muestra el estado desconectado y conserva las funciones de backend.
+- Browser Use usa un perfil aislado y no reutiliza sesiones personales; no elude CAPTCHA ni autenticación.
+- El planificador es determinista y acotado: no es un agente autónomo de propósito general ni interpreta cualquier instrucción como una secuencia libre de herramientas.
