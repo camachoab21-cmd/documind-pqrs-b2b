@@ -63,8 +63,13 @@ app.use('/api', (req, res, next) => {
 });
 
 // ─── Middlewares globales ────────────────────────────────────────────────────
+// Lista cerrada de orígenes de desarrollo. CORS_ORIGINS permite ampliarla
+// explícitamente en despliegues, nunca con comodines.
+const orígenesPermitidos = (process.env.CORS_ORIGINS
+  || 'http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000')
+  .split(',').map((s) => s.trim()).filter(Boolean);
 app.use(cors({
-  origin: ['http://localhost:5173', 'http://localhost:3000'],
+  origin: orígenesPermitidos,
   credentials: true,
 }));
 app.use(express.json({ limit: '10mb' }));

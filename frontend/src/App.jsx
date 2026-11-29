@@ -83,8 +83,16 @@ function PublicShell({ children }) {
   );
 }
 
+function destinoInicial(user) {
+  const rol = String(user?.rol || '').toUpperCase();
+  if (rol === 'ADMIN') return '/dashboard';
+  if (['SUPERVISOR', 'AGENTE'].includes(rol)) return '/pqrs';
+  if (['LEGAL', 'FINANCIERO', 'RECLUTADOR'].includes(rol)) return '/ingesta';
+  return '/pqrs';
+}
+
 export default function App() {
-  const { isAuthenticated, loading } = useAuth();
+  const { isAuthenticated, loading, user } = useAuth();
 
   if (loading) {
     return (
@@ -101,7 +109,7 @@ export default function App() {
     return (
       <>
         <Routes>
-          <Route path="/login" element={<Navigate to="/pqrs" replace />} />
+          <Route path="/login" element={<Navigate to={destinoInicial(user)} replace />} />
           <Route path="/*" element={<AppLayout />} />
         </Routes>
         <TourGuiado />
