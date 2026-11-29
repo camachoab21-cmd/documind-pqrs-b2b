@@ -38,3 +38,9 @@ n8n_data/
 pqrs_pgdata/
 *.sqlite
 *.sqlite3
+
+# JARVIS local agent
+desktop/.venv/
+desktop/.agent_token
+desktop/__pycache__/
+*.pyc

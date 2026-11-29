@@ -16,30 +16,14 @@ docker info >nul 2>&1
 if "%ERRORLEVEL%"=="0" (
     echo [OK] Docker Engine esta activo.
 ) else (
-    echo [INFO] Iniciando Docker Desktop...
-    start "" "C:\Users\juanf\AppData\Local\Programs\DockerDesktop\Docker Desktop.exe"
-    set /a intentos=0
-    :esperar_docker
-    timeout /t 3 /nobreak >nul
-    set /a intentos+=1
-    docker info >nul 2>&1
-    if "%ERRORLEVEL%"=="0" (
-        echo [OK] Docker Engine operativo.
-    ) else (
-        if !intentos! geq 25 (
-            echo [AVISO] Abre Docker Desktop manualmente si tarda en responder.
-            pause
-            goto esperar_docker
-        )
-        echo   ... esperando motor Docker (!intentos!/25)
-        goto esperar_docker
-    )
+    echo [AVISO] Docker Engine no esta activo. Inicie Docker Desktop manualmente si necesita contenedores.
+    echo [AVISO] Los scripts 01-06 permiten operar con PostgreSQL local sin Docker.
 )
 
 :: 2. Levantar servicios de base de datos y n8n
 echo.
 echo [2/5] Levantando contenedores (PostgreSQL Unificado + n8n)...
-powershell -Command "Get-Process -Name node -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*servidor_simulador*' -or $_.CommandLine -like '*server.js*' -or $_.CommandLine -like '*vite*' } | Stop-Process -Force" >nul 2>&1
+echo [INFO] No se detienen procesos Node ajenos al proyecto.
 docker compose up -d
 if "%ERRORLEVEL%" neq "0" (
     color 0C

@@ -8,8 +8,8 @@ echo ========================================================
 echo.
 
 :: 1. Detener procesos de Node.js del backend y frontend
-echo [1/2] Deteniendo servidores Node.js (Backend 5000 y Vite 5173)...
-powershell -Command "Get-Process -Name node -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like '*actividad-pqrs-b2b*' -or $_.CommandLine -like '*vite*' -or $_.CommandLine -like '*server.js*' } | Stop-Process -Force" >nul 2>&1
+echo [1/2] Deteniendo unicamente procesos registrados por 02_INICIAR_DOCUMIND_JARVIS.bat...
+powershell.exe -NoProfile -NoLogo -File "%~dp0scripts\documind_servicios.ps1" -Accion Detener
 
 :: 2. Detener contenedores Docker
 echo [2/2] Deteniendo contenedores Docker de la Actividad...
