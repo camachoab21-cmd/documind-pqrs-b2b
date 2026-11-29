@@ -1,0 +1,178 @@
+/**
+ * Catálogo de capacidades y aplicaciones permitidas.
+ *
+ * Esta lista es la fuente de verdad del servidor. El modelo solo puede recibir
+ * una descripción de ella; nunca puede proponer rutas, comandos ni aplicaciones
+ * arbitrarias. El agente local aplica además su propia lista cerrada.
+ */
+
+export const DESKTOP_APPS = Object.freeze({
+  camera: {
+    label: 'Cámara de Windows',
+    family: 'Microsoft.WindowsCamera_8wekyb3d8bbwe!App',
+    aliases: ['camara de windows', 'camara windows', 'app de camara', 'aplicacion de camara', 'camara', 'webcam', 'web cam'],
+    scope: 'Solo abre la aplicación. No activa el sensor, captura imágenes ni transmite video.',
+  },
+  calculator: {
+    label: 'Calculadora',
+    family: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App',
+    aliases: ['calculadora', 'calculator', 'app de calculos'],
+    scope: 'Abre y enfoca la ventana; permite invocar controles y cerrarla con confirmación.',
+  },
+  notepad: {
+    label: 'Bloc de notas',
+    family: 'Microsoft.WindowsNotepad_8wekyb3d8bbwe!App',
+    aliases: ['bloc de notas', 'bloc', 'notepad', 'editor de texto simple'],
+    scope: 'Abre, inspecciona y escribe texto verificado con confirmación.',
+  },
+  explorer: {
+    label: 'Explorador de archivos',
+    family: null,
+    aliases: ['explorador de archivos', 'explorador windows', 'explorador', 'file explorer'],
+    scope: 'Abre una ventana del explorador; el acceso a archivos sigue limitado a directorios autorizados.',
+  },
+  edge: {
+    label: 'Microsoft Edge',
+    family: null,
+    aliases: ['microsoft edge', 'edge', 'navegador edge', 'navegador', 'browser'],
+    scope: 'Abre Edge en una sesión aislada sin perfil personal. Para leer una URL pública se usa el navegador aislado con confirmación.',
+  },
+  chrome: {
+    label: 'Google Chrome',
+    family: null,
+    aliases: ['google chrome', 'chrome', 'cromo'],
+    scope: 'Abre Chrome si está instalado y autorizado, sin perfil personal.',
+  },
+  firefox: {
+    label: 'Mozilla Firefox',
+    family: null,
+    aliases: ['mozilla firefox', 'firefox'],
+    scope: 'Abre Firefox si está instalado y autorizado, sin perfil personal.',
+  },
+  vscode: {
+    label: 'Visual Studio Code',
+    family: null,
+    aliases: ['visual studio code', 'vscode', 'vs code', 'editor de codigo'],
+    scope: 'Abre una ventana nueva sin extensiones.',
+  },
+  settings: {
+    label: 'Configuración de Windows',
+    family: 'windows.immersivecontrolpanel_cw5n1h2txyewy!App',
+    aliases: ['configuracion de windows', 'ajustes de windows', 'configuracion', 'ajustes del sistema'],
+    scope: 'Abre la aplicación de configuración; no cambia ajustes por sí solo.',
+  },
+});
+
+const configured = String(process.env.JARVIS_DESKTOP_APPS || '')
+  .split(',')
+  .map((item) => item.trim().toLowerCase())
+  .filter(Boolean);
+const extraKeys = String(process.env.JARVIS_APP_OVERRIDES || '')
+  .split(';')
+  .map((entry) => entry.split('=')[0]?.trim().toLowerCase())
+  .filter((key) => key && /^[a-z0-9_]{2,24}$/.test(key));
+const availableKeys = [...Object.keys(DESKTOP_APPS), ...extraKeys.filter((key) => !DESKTOP_APPS[key])];
+
+export const ALLOWED_APP_KEYS = Object.freeze(
+  availableKeys.filter((key) => configured.length === 0 || configured.includes(key))
+);
+
+export function normalizeCapabilityText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[¿?¡!.,;:]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function canonicalApp(value) {
+  const text = normalizeCapabilityText(value);
+  if (!text) return null;
+  for (const key of ALLOWED_APP_KEYS) {
+    const app = DESKTOP_APPS[key] || { aliases: [key] };
+    if (app.aliases.some((alias) => {
+      const pattern = normalizeCapabilityText(alias).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`(^|\\s)${pattern}(\\s|$)`).test(text);
+    })) return key;
+  }
+  return null;
+}
+
+/** Descripción entreganible al modelo: solo identificadores y parámetros reales. */
+export function toolManifest(registry, runtime = {}) {
+  return Object.entries(registry).map(([id, definition]) => ({
+    id,
+    capability: definition.description,
+    parameters: Object.keys(definition.input || {}),
+    risk: definition.risk,
+    confirmation: definition.confirmation,
+    available: id.startsWith('desktop.') ? runtime.desktopAvailable !== false : true,
+    apps: id.startsWith('desktop.app.') ? ALLOWED_APP_KEYS : undefined,
+  })).filter((item) => item.available !== false || item.id === 'capabilities.describe');
+}
+
+export function manifestForPrompt(registry, runtime = {}) {
+  return toolManifest(registry, runtime).map((item) => {
+    const parts = [
+      item.id,
+      `capacidad: ${item.capability}`,
+      `parámetros: ${item.parameters.length ? item.parameters.join(',') : 'ninguno'}`,
+      `riesgo: ${item.risk}`,
+      `confirmación: ${item.confirmation ? 'sí' : 'no'}`,
+    ];
+    if (item.apps?.length) parts.push(`apps permitidas: ${item.apps.join(',')}`);
+    return parts.join(' | ');
+  });
+}
+
+const SENSITIVE = [
+  /(grabar|graba|grabamos|grabare|grabacion|grabando|record)/,
+  /(transmitir|transmite|transmision|stream|enviar.*(video|imagen|camera))/,
+  /(tomar|toma|tomo|sacar|saca|hacer|haz).{0,20}(foto|fotografia|captura)/,
+  /(capturar|screenshot|pantallazo)/,
+  /(activar|encender|usar|mirar|ver|mostrar|consultar).{0,24}(camara|webcam|microfono)/,
+  /(camara|webcam).{0,30}(activa|encendida|en vivo|en directo|para ver|imagen|video|lo que ve)/,
+  /(escuchar|oir).{0,20}(microfono|audio del equipo)/,
+];
+
+export function isSensitiveDeviceRequest(text) {
+  const normalized = normalizeCapabilityText(text);
+  return SENSITIVE.some((pattern) => pattern.test(normalized));
+}
+
+export function capabilityAnswer(text, runtime = {}) {
+  const normalized = normalizeCapabilityText(text);
+  const apps = ALLOWED_APP_KEYS.map((key) => DESKTOP_APPS[key]?.label || key);
+  const agent = runtime.desktopAvailable === false
+    ? 'El agente local no está disponible en este momento; las operaciones de escritorio se informarán como no disponibles.'
+    : 'El agente local opera en loopback con token y listas cerradas.';
+
+  if (isSensitiveDeviceRequest(normalized)) {
+    return [
+      'Puedo abrir la aplicación Cámara de Windows como cualquier otra app autorizada.',
+      'No puedo activar el sensor, tomar fotografías, grabar pantalla o video, escuchar el micrófono ni transmitir imágenes: esas acciones no están autorizadas y no están implementadas.',
+      `Aplicaciones de escritorio permitidas: ${apps.join(', ')}. ${agent}`,
+    ].join(' ');
+  }
+
+  if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|que tal|como estas|gracias)/.test(normalized)) {
+    return `Hola. Soy JARVIS, el asistente de operaciones de DocuMind. Puedo consultar PQRS y documentos autorizados, revisar el estado real del computador, ${apps.length ? `abrir estas aplicaciones autorizadas (${apps.join(', ')})` : 'abrir aplicaciones autorizadas'}, buscar archivos en directorios permitidos y navegar a URLs públicas con confirmación. ${agent}`;
+  }
+
+  return [
+    'Mis capacidades reales son:',
+    '· Consultar PQRS, SLA y documentos con permisos de tu usuario y citas verificables.',
+    '· Buscar en el catálogo público de Datos Abiertos de Colombia y abrir URLs públicas en un navegador aislado; ambas requieren confirmación.',
+    '· Leer CPU, RAM, disco y batería del agente Windows, y abrir o enfocar aplicaciones autorizadas.',
+    `· Aplicaciones autorizadas: ${apps.join(', ')}. Cada apertura se limita a la app; no se captura ni transmite contenido de dispositivos sensibles.`,
+    '· Buscar y leer archivos de texto dentro de directorios autorizados; crear archivos nuevos solo con confirmación.',
+    '· Inspeccionar controles de apps autorizadas y escribir en el Bloc de notas con verificación y confirmación.',
+    '· Gestionar rutinas, preferencias, historial y parada de emergencia, siempre con auditoría.',
+    agent,
+    runtime.geminiConfigured === false
+      ? 'Gemini no tiene credencial configurada en este entorno; no simulo respuestas en la nube.'
+      : 'La inferencia en nube solo se usa si configuras Gemini y confirmas explícitamente el envío.',
+  ].join('\n');
+}

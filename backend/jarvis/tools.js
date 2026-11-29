@@ -1,5 +1,6 @@
 import db from '../config/db.js';
 import { department, normalize, OPERATIONAL } from './policy.js';
+import { routeInstruction, publicQueryRequested } from './router.js';
 
 /**
  * Registro estable de herramientas. El modelo nunca recibe acceso directo a
@@ -40,6 +41,14 @@ export const TOOL_REGISTRY = Object.freeze({
     timeoutMs: 1000,
     input: { path: 'string' },
   },
+  'capabilities.describe': {
+    name: 'Describir capacidades reales',
+    description: 'Explica qué herramientas, aplicaciones y límites están realmente disponibles, sin inferencia.',
+    risk: 'read',
+    confirmation: false,
+    timeoutMs: 1000,
+    input: { text: 'string' },
+  },
   chat: {
     name: 'Conversar',
     description: 'Genera una respuesta con un proveedor de inferencia disponible.',
@@ -58,7 +67,7 @@ export const TOOL_REGISTRY = Object.freeze({
   },
   'desktop.app.open': {
     name: 'Abrir aplicación autorizada',
-    description: 'Abre una aplicación de la lista permitida del agente local.',
+    description: 'Abre la ventana de una aplicación de la lista permitida. No activa dispositivos sensibles ni captura contenido.',
     risk: 'action',
     confirmation: false,
     timeoutMs: 10000,
@@ -140,74 +149,18 @@ export const TOOL_REGISTRY = Object.freeze({
 
 export const tools = Object.values(TOOL_REGISTRY);
 
-const APPS = [
-  { key: 'calculator', re: /calculadora/ },
-  { key: 'notepad', re: /bloc de notas|notepad/ },
-  { key: 'explorer', re: /explorador de archivos|explorador/ },
-  { key: 'vscode', re: /visual studio code|vscode|\bvs code\b/ },
-  { key: 'edge', re: /microsoft edge|\bedge\b|navegador/ },
-];
-
-const modulePatterns = [
-  [/escaner|digitaliz|vision/, '/vision'],
-  [/radica/, '/radicar'],
-  [/dashboard|panel de ti|indicadores/, '/dashboard'],
-  [/pqrs|ticket/, '/pqrs'],
-  [/ingesta|repositorio|boveda|gestion documental/, '/ingesta'],
-  [/chat|documento/, '/chat'],
-];
-
-function appFromText(text) {
-  return APPS.find(({ re }) => re.test(text))?.key || null;
+/**
+ * Plan determinista y acotado. El router interpreta intenciones y sinónimos;
+ * el texto nunca se convierte en comandos, rutas ni aplicaciones arbitrarias.
+ * Se conserva esta firma para las pruebas existentes y los consumidores internos.
+ */
+export function plan(text, options = {}) {
+  return planDetailed(text, options).steps;
 }
 
-/**
- * Construye un plan determinista y acotado. El texto del usuario solo se usa
- * para clasificar la intención; nunca se convierte en comandos ni rutas.
- */
-export function plan(text, { publicQuery = false } = {}) {
-  const normalized = normalize(text);
-  const steps = [];
-
-  if (/\b(abre|abrir|lleva\w*|ir a|muestrame)\b/.test(normalized)) {
-    const module = modulePatterns.find(([re]) => re.test(normalized));
-    if (module) steps.push({ id: 'navigate', args: { path: module[1] } });
-  }
-
-  const urlMatch = text.match(/https?:\/\/[^\s<>"']+/i);
-  if (urlMatch && /\b(abre|abrir|navega|navegar|consulta|revisa|resume)\b/.test(normalized)) {
-    steps.push({ id: 'browser.open', args: { url: urlMatch[0].slice(0, 2000) } });
-  }
-
-  const app = appFromText(normalized);
-  const wantsOpen = /\b(abre|abrir|lanzar|inicia|iniciar)\b/.test(normalized);
-  if (app && wantsOpen && !/\b(archivo|documento)\b/.test(normalized)) {
-    steps.push({ id: 'desktop.app.open', args: { app } });
-  }
-
-  if (/\b(ram|memoria|disco|almacenamiento|bateria|cpu|recursos del (computador|equipo)|estado del (computador|equipo)|espacio disponible)\b/.test(normalized)) {
-    steps.push({ id: 'desktop.system.status', args: {} });
-  }
-
-  if (/\b(busca|buscar|encuentra|encontrar|localiza)\b/.test(normalized) &&
-      /\b(archivos?|documentos?)\b/.test(normalized) &&
-      !/\b(internet|web|fuentes|noticias|departamento|repositorio|pqrs|boveda)\b/.test(normalized)) {
-    const query = normalized.replace(/^.*?\b(busca|buscar|encuentra|encontrar|localiza)\b/, '').trim();
-    steps.push({ id: 'desktop.files.search', args: { query: query.slice(0, 120) || normalized.slice(0, 120) } });
-  }
-
-  if (/\b(pqrs|tickets?|sla|radicados?|solicitudes)\b/.test(normalized)) {
-    steps.push({ id: 'pqrs.list', args: { text } });
-  }
-
-  if (/\b(document\w*|contrato\w*|repositorio\w*|normativa|politic\w*|protocol\w*|boveda)\b/.test(normalized)) {
-    steps.push({ id: 'docs.search', args: { text } });
-  }
-
-  if (publicQuery) steps.push({ id: 'web.search', args: { text } });
-
-  if (!steps.length) steps.push({ id: 'chat', args: { text } });
-  return steps;
+export function planDetailed(text, options = {}) {
+  const publicQuery = options.publicQuery ?? publicQueryRequested(text);
+  return routeInstruction(text, { publicQuery });
 }
 
 export async function listTickets(user, text, signal) {
