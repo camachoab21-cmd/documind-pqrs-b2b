@@ -54,21 +54,82 @@ function Escuchando([int]$puerto) {
     return [bool](Get-NetTCPConnection -LocalPort $puerto -State Listen -ErrorAction SilentlyContinue)
 }
 
+function DueñoDelPuerto([int]$puerto) {
+    $con = Get-NetTCPConnection -LocalPort $puerto -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $con) { return $null }
+    return Get-CimInstance Win32_Process -Filter "ProcessId=$($con.OwningProcess)" -ErrorAction SilentlyContinue
+}
+
+function RegistrarSiFalta([string]$nombre, $proc, [string]$comando) {
+    if (-not $proc) { return }
+    $registros = @(LeerPids)
+    if ($registros | Where-Object { $_.Pid -eq $proc.ProcessId }) { return }
+    $registros += [pscustomobject]@{
+        Nombre     = $nombre
+        Pid        = $proc.ProcessId
+        Comando    = $comando
+        Registrado = (Get-Date).ToUniversalTime().ToString('o')
+        Raiz       = $root
+    }
+    GuardarPids $registros
+}
+
+function Saludable([string]$url) {
+    try {
+        $resp = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 4 -ErrorAction Stop
+        return [int]$resp.StatusCode -lt 500
+    } catch { return $false }
+}
+
 function LeerPids() {
     if (-not (Test-Path $pidsFile)) { return @() }
-    try { return @(Get-Content $pidsFile -Raw | ConvertFrom-Json) } catch { return @() }
+    try {
+        $datos = Get-Content $pidsFile -Raw | ConvertFrom-Json
+        $planos = @()
+        foreach ($item in @($datos)) {
+            if (-not $item) { continue }
+            $nombres = @($item.PSObject.Properties.Name)
+            # Compatibilidad con registros antiguos escritos como {value, Count}.
+            if ($nombres -contains 'value' -and $nombres -contains 'Count') {
+                foreach ($hijo in @($item.value)) { if ($hijo) { $planos += $hijo } }
+            } else {
+                $planos += $item
+            }
+        }
+        return $planos
+    } catch { return @() }
 }
 
 function GuardarPids($lista) {
-    $lista | ConvertTo-Json -Depth 4 | Set-Content $pidsFile -Encoding UTF8
+    # -InputObject evita que el pipeline descomponga el array y produzca
+    # estructuras anidadas (value/Count) que rompen Detener y Diagnosticar.
+    # La comprobación por propiedades evita la enumeración de miembros de un
+    # array anidado, que haría pasar objetos sin Pid propio como si fueran válidos.
+    $limpia = @($lista | Where-Object {
+        $_ -and $_.PSObject.Properties.Name -contains 'Pid' -and $_.PSObject.Properties.Name -contains 'Nombre'
+    })
+    ConvertTo-Json -InputObject $limpia -Depth 4 | Set-Content $pidsFile -Encoding UTF8
 }
 
 function IniciarTrazado([string]$nombre, [string]$ejecutable, [string[]]$argumentos, [string]$directorio, [int[]]$puertos) {
+    # Si el puerto ya responde, no se duplica la instancia: se registra el PID
+    # real siempre que pertenezca a este proyecto, para poder detenerlo después.
+    $activosPrevios = @($puertos | Where-Object { Escuchando $_ })
+    if ($activosPrevios.Count -eq $puertos.Count) {
+        $dueno = DueñoDelPuerto $puertos[0]
+        if ($dueno -and ($dueno.CommandLine -like "*$root*" -or $dueno.CommandLine -like "*$ejecutable*")) {
+            RegistrarSiFalta $nombre $dueno "$ejecutable $($argumentos -join ' ')"
+            Ok "$nombre ya está en marcha (PID $($dueno.ProcessId)); puertos $($puertos -join ', ') activos."
+        } else {
+            Ok "$nombre ya responde en los puertos $($puertos -join ', ') (proceso no registrado; no se detiene)."
+        }
+        return
+    }
     $registros = @(LeerPids)
     $previos = @($registros | Where-Object { $_.Nombre -eq $nombre })
     foreach ($previo in $previos) {
         $proc = Get-CimInstance Win32_Process -Filter "ProcessId=$($previo.Pid)" -ErrorAction SilentlyContinue
-        if ($proc -and $proc.CommandLine -like "*$root*") {
+        if ($proc -and $proc.CommandLine -like "*$root*" -and @($puertos | Where-Object { Escuchando $_ }).Count -gt 0) {
             Ok "$nombre ya está en marcha (PID $($previo.Pid))."
             return
         }
@@ -107,7 +168,8 @@ function DetenerTrazados() {
         if (-not $proc) { continue }
         $mismoProyecto = $proc.CommandLine -like "*$root*" -or $item.Comando -like "*$root*"
         $mismoComando = $item.Comando -and $proc.CommandLine -like "*$($item.Nombre)*"
-        if (-not $mismoProyecto) {
+        $esOllama = $item.Nombre -eq 'ollama' -and $proc.CommandLine -like '*ollama.exe*'
+        if (-not ($mismoProyecto -or $esOllama)) {
             Aviso "PID $($item.Pid) ya no pertenece a este proyecto; no se detiene."
             $resto += $item
             continue
@@ -156,6 +218,34 @@ function Instalar() {
     Ok 'Instalación completada sin eliminar datos ni sobrescribir configuraciones.'
 }
 
+function IniciarOllama() {
+    if (Escuchando 11434) {
+        $dueno = DueñoDelPuerto 11434
+        if ($dueno -and $dueno.Name -like 'ollama*') {
+            RegistrarSiFalta 'ollama' $dueno 'ollama serve'
+            Ok "Ollama ya responde en 11434 (PID $($dueno.ProcessId))."
+        } else {
+            Ok 'Ollama ya responde en 11434 (proceso no identificado; no se detiene).'
+        }
+        return
+    }
+    $ollama = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
+    if (-not (Test-Path $ollama)) {
+        Aviso 'Ollama no está instalado; JARVIS funcionará sin inferencia local.'
+        return
+    }
+    $env:OLLAMA_HOST = '127.0.0.1:11434'
+    Paso 'Iniciando Ollama local (modelo existente, sin descargas)...'
+    $proc = Start-Process -FilePath $ollama -ArgumentList @('serve') -WindowStyle Minimized `
+        -RedirectStandardOutput (Join-Path $logDir 'ollama.out.log') `
+        -RedirectStandardError (Join-Path $logDir 'ollama.err.log') -PassThru
+    RegistrarSiFalta 'ollama' $proc "$ollama serve"
+    $espera = 0
+    while ($espera -lt 30 -and -not (Escuchando 11434)) { Start-Sleep -Seconds 1; $espera++ }
+    if (Escuchando 11434) { Ok "Ollama iniciado (PID $($proc.Id)) en 127.0.0.1:11434." }
+    else { Aviso "Ollama no abrió el puerto 11434. Revise $(Join-Path $logDir 'ollama.err.log')" }
+}
+
 function Iniciar() {
     Paso 'Verificando prerrequisitos...'
     if (-not (Test-Path (Join-Path $root 'backend\node_modules'))) { throw 'Falta backend/node_modules; ejecute 01_INSTALAR.bat' }
@@ -171,6 +261,8 @@ function Iniciar() {
     if (Escuchando $dbPort) { Ok "PostgreSQL/DB responde en puerto $dbPort." }
     else { Aviso "Ningún servicio escucha en el puerto de DB $dbPort. Inicie PostgreSQL autorizado antes de continuar." }
 
+    IniciarOllama
+
     $nodeExe = (Get-Command node).Source
     $vite = Join-Path $root 'frontend\node_modules\vite\bin\vite.js'
     if (-not (Test-Path $vite)) { throw 'No se encontró el binario local de Vite; ejecute 01_INSTALAR.bat' }
@@ -183,8 +275,19 @@ function Iniciar() {
     } else {
         Aviso 'Agente local no instalado: las herramientas de Windows no estarán disponibles.'
     }
-    Ok 'Frontend: http://127.0.0.1:5173/jarvis'
-    Ok 'Backend:  http://127.0.0.1:5000/api/health'
+
+    Paso 'Comprobando salud HTTP de los servicios...'
+    $fallosSalud = @()
+    if (Saludable 'http://127.0.0.1:5000/api/health') { Ok 'Backend: /api/health responde.' }
+    else { Fallo 'Backend: /api/health no responde; revise el log backend.err.log'; $fallosSalud += 'backend' }
+    if (Saludable 'http://127.0.0.1:5173/jarvis') { Ok 'Frontend: /jarvis responde.' }
+    else { Fallo 'Frontend: /jarvis no responde; revise el log frontend.err.log'; $fallosSalud += 'frontend' }
+    if (Saludable 'http://127.0.0.1:8765/health') { Ok 'Agente local: /health responde.' }
+    else { Aviso 'Agente local: /health no responde sin token (puede ser respuesta 401 esperada).' }
+    if ($fallosSalud.Count -gt 0) { throw "No responden: $($fallosSalud -join ', '). Revise los logs en $logDir" }
+
+    Ok 'URL de la aplicación: http://127.0.0.1:5173/jarvis'
+    Ok 'Backend: http://127.0.0.1:5000/api/health'
     Ok 'Para detener solo estos procesos: 05_DETENER_SERVICIOS.bat'
 }
 
