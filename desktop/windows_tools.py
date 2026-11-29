@@ -3,7 +3,9 @@ import ctypes
 from ctypes import wintypes as w
 import os
 from pathlib import Path
+import re
 import shutil
+import tempfile
 import time
 import subprocess
 
@@ -296,19 +298,142 @@ def windows():
     return result
 
 
-def launch(app):
+# Operaciones de limpieza. Solo actúan sobre PID registrados por una sesión de
+# prueba con identidad verificada; nunca sobre procesos del sistema ni perfiles
+# personales. La terminación se limita a apps con proceso por instancia.
+TERMINATABLE_APPS = frozenset({"camera", "calculator", "notepad", "edge", "chrome", "firefox"})
+CREATE_NO_WINDOW = 0x08000000
+PROCESS_QUERY_LIMITED = 0x1000
+
+
+def process_identity(pid):
+    """Identidad de un PID (ruta resuelta y FILETIME de creación), o None."""
+    kernel = dll("kernel32")
+    open_process = fn(kernel, "OpenProcess", w.HANDLE, w.DWORD, w.BOOL, w.DWORD)
+    query_name = fn(kernel, "QueryFullProcessImageNameW", w.BOOL, w.HANDLE, w.DWORD,
+                    w.LPWSTR, ctypes.POINTER(w.DWORD))
+    filetime_ptr = ctypes.POINTER(w.FILETIME)
+    get_times = fn(kernel, "GetProcessTimes", w.BOOL, w.HANDLE, filetime_ptr,
+                   filetime_ptr, filetime_ptr, filetime_ptr)
+    close = fn(kernel, "CloseHandle", w.BOOL, w.HANDLE)
+    handle = open_process(PROCESS_QUERY_LIMITED, False, int(pid))
+    if not handle:
+        return None
+    try:
+        buffer = ctypes.create_unicode_buffer(32768)
+        size = w.DWORD(len(buffer))
+        if not query_name(handle, 0, buffer, ctypes.byref(size)):
+            return None
+        created = w.FILETIME()
+        unused = [w.FILETIME() for _ in range(3)]
+        if not get_times(handle, ctypes.byref(created), ctypes.byref(unused[0]),
+                         ctypes.byref(unused[1]), ctypes.byref(unused[2])):
+            return None
+        stamp = (created.dwHighDateTime << 32) | created.dwLowDateTime
+        try:
+            path = str(Path(buffer.value).resolve())
+        except OSError:
+            return None
+        return {"ruta": path, "creado": int(stamp)}
+    finally:
+        close(handle)
+
+
+def process_matches_app(app, identity):
+    """Comprueba que el ejecutable pertenece a una app del catálogo cerrado."""
+    catalog, program_files = app_catalog()
+    spec = catalog.get(app)
+    if not spec or not identity:
+        return False
+    try:
+        path = Path(identity["ruta"]).resolve()
+    except OSError:
+        return False
+    if spec["kind"] == "exe" and path == Path(spec["target"]).resolve():
+        return True
+    # System32\notepad.exe es un alias que Windows redirige a la app UWP; se
+    # aceptan ambas formas para poder verificar el PID real de la ventana.
+    package = UWP_PACKAGES.get(app, spec["target"].split("!")[0].split("_")[0].lower())
+    apps = (program_files / "WindowsApps").resolve()
+    if not path.is_relative_to(apps):
+        return False
+    parts = path.relative_to(apps).parts
+    return bool(parts) and parts[0].lower().startswith(package.split("_")[0] + "_")
+
+
+def verify_test_process(app, pid, identity, created_after=0):
+    """Revalida identidad, antigüedad y app antes de cualquier terminación."""
+    current = process_identity(pid)
+    if not current or current != identity:
+        raise PermissionError("La identidad del proceso registrado ya no coincide.")
+    if created_after and current["creado"] < created_after:
+        raise PermissionError("El proceso es anterior a la sesión de prueba.")
+    if not process_matches_app(app, current):
+        raise PermissionError("El proceso no pertenece a una aplicación autorizada.")
+    return current
+
+
+def terminate_test_process(app, pid, identity, created_after=0):
+    """Termina solo un PID verificado como propiedad de la sesión de prueba."""
+    verify_test_process(app, pid, identity, created_after)
+    if app not in TERMINATABLE_APPS:
+        raise PermissionError("Esta aplicación solo se cierra mediante su ventana.")
+    result = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW, timeout=15)
+    if result.returncode != 0 and process_identity(pid):
+        raise OSError("Windows rechazó la terminación del proceso de prueba.")
+    if process_identity(pid):
+        raise OSError("El proceso de prueba sigue activo tras la terminación.")
+    return {"app": app, "pid": pid, "estado": "terminado"}
+
+
+def window_alive(entry):
+    handle, app, pid = entry
+    return windows().get(handle) == (app, pid)
+
+
+def close_window(entry, identity=None, created_after=0, terminate=True):
+    """Cierra una ventana registrada. Con identidad, verifica y libera su proceso."""
+    handle, app, pid = entry
+    if windows().get(handle) != (app, pid):
+        return {"app": app, "estado": "ventana ya cerrada", "pid": pid, "handle": handle}
+    current = verify_test_process(app, pid, identity, created_after) if identity else None
+    if not fn(dll("user32"), "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)(handle, 0x10, 0, 0):
+        raise PermissionError("Windows rechazó el cierre de la ventana.")
+    closed = False
+    for _ in range(20):
+        if windows().get(handle) != (app, pid):
+            closed = True
+            break
+        time.sleep(0.1)
+    if not closed:
+        if terminate and current:
+            terminate_test_process(app, pid, identity, created_after)
+            closed = True
+        else:
+            raise OSError("El cierre de la ventana no se pudo verificar.")
+    if terminate and current and app in TERMINATABLE_APPS and process_identity(pid):
+        terminate_test_process(app, pid, identity, created_after)
+    return {"app": app, "estado": "cerrada", "pid": pid, "handle": handle,
+            "proceso_activo": process_identity(pid) is not None}
+
+
+def launch(app, session=None):
     catalog, _ = app_catalog()
     spec = catalog.get(app)
     if not spec:
         raise PermissionError("Aplicación no autorizada.")
     if not app_installed(spec):
         raise ValueError("La aplicación no está instalada en la ruta permitida.")
-    # Ningún argumento procede de la solicitud. Los navegadores usan sesiones
-    # aisladas; nunca se abre un perfil personal del usuario.
+    # Ningún argumento procede de la solicitud. Los navegadores usan un perfil
+    # temporal etiquetado con la sesión; nunca se abre un perfil personal.
     args = list(spec["args"])
+    profile_dir = None
     if app in {"edge", "chrome"}:
-        import tempfile
-        args.append("--user-data-dir=" + tempfile.mkdtemp(prefix="jarvis-browser-"))
+        prefix = "jarvis-browser-" + (session + "-" if session else "")
+        profile_dir = Path(tempfile.mkdtemp(prefix=prefix))
+        args.append("--user-data-dir=" + str(profile_dir))
     if spec["kind"] == "uwp":
         command = [str(windows_dir() / "explorer.exe"), "shell:AppsFolder\\" + spec["target"]]
     else:
@@ -316,33 +441,60 @@ def launch(app):
     before = windows()
     process = subprocess.Popen(command, cwd=str(windows_dir()), shell=False,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    entry = None
     for _ in range(25):
         for handle, (name, pid) in windows().items():
             if name == app and before.get(handle) != (name, pid):
-                return {"app": app, "estado": "ventana nueva visible", "pid": pid}, (handle, name, pid)
+                entry = (handle, name, pid)
+                break
+        if entry:
+            break
         time.sleep(0.1)
-    return {"app": app, "estado": "inicio solicitado, ventana nueva sin verificar",
-            "pid_lanzador": process.pid}, None
+    if entry:
+        handle, name, pid = entry
+        result = {"app": app, "estado": "ventana nueva visible", "pid": pid, "handle": handle}
+    else:
+        result = {"app": app, "estado": "inicio solicitado, ventana nueva sin verificar",
+                  "pid_lanzador": process.pid}
+    if session:
+        result["sesion"] = session
+    if profile_dir:
+        result["perfil"] = str(profile_dir)
+    return result, entry, profile_dir
 
 
 def interact(entry, operation):
     handle, app, pid = entry
-    if windows().get(handle) != (app, pid):
+    if not window_alive(entry):
         raise ValueError("La ventana de esta sesión ya no existe.")
-    user = dll("user32")
     if operation == "app.focus":
-        fn(user, "SetForegroundWindow", w.BOOL, w.HWND)(handle)
-        if fn(user, "GetForegroundWindow", w.HWND)() != handle:
+        fn(dll("user32"), "SetForegroundWindow", w.BOOL, w.HWND)(handle)
+        if fn(dll("user32"), "GetForegroundWindow", w.HWND)() != handle:
             raise PermissionError("Windows no concedió el cambio de foco.")
-    else:
-        if app != "calculator":
-            raise PermissionError("Solo se cierra Calculadora, que no edita documentos.")
-        if not fn(user, "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)(handle, 0x10, 0, 0):
-            raise PermissionError("Windows rechazó el cierre.")
-        for _ in range(10):
-            if windows().get(handle) != (app, pid):
-                break
-            time.sleep(0.1)
-        else:
-            raise OSError("El cierre no se pudo verificar.")
-    return {"app": app, "estado": "en primer plano" if operation == "app.focus" else "cerrada"}
+        return {"app": app, "estado": "en primer plano"}
+    if app != "calculator":
+        raise PermissionError("Solo se cierra Calculadora, que no edita documentos.")
+    # Sin etiqueta de sesión no hay identidad verificable: solo se solicita el
+    # cierre graceful; nunca se terminate un proceso que pueda ser personal.
+    return close_window(entry, terminate=False)
+
+
+def remove_profile_dir(path):
+    """Elimina solo un perfil temporal creado por JARVIS bajo TEMP."""
+    try:
+        candidate = Path(path).resolve()
+    except (OSError, TypeError):
+        raise PermissionError("Ruta de perfil no válida.")
+    if candidate.parent != Path(tempfile.gettempdir()).resolve() or not candidate.name.startswith("jarvis-browser-"):
+        raise PermissionError("El perfil no fue creado por JARVIS en TEMP.")
+    shutil.rmtree(candidate, ignore_errors=True)
+    return {"perfil": str(candidate), "eliminado": not candidate.exists()}
+
+
+def remove_test_file(path):
+    """Elimina solo documentos temporales con nombre generado por las pruebas."""
+    candidate = Path(path)
+    if not re.fullmatch(r"jarvis-[a-z0-9_-]{1,60}\.(txt|md)", candidate.name, re.I):
+        raise PermissionError("El archivo no fue creado por una prueba de JARVIS.")
+    candidate.unlink(missing_ok=True)
+    return {"archivo": candidate.name, "eliminado": not candidate.exists()}

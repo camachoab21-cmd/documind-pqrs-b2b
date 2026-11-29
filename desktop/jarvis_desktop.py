@@ -6,6 +6,7 @@ arbitrarias: cada operación se valida contra listas y directorios permitidos.
 """
 from __future__ import annotations
 
+import atexit
 import hmac
 import json
 import os
@@ -32,6 +33,23 @@ ALLOWED_ORIGINS = {
 TOKEN_FILE = Path(__file__).with_name(".agent_token")
 RATE_LOCK = threading.Lock()
 RATE_STATE = {"window": 0, "count": 0}
+
+# Etiqueta de sesión de prueba. Solo el agente registra recursos bajo esta
+# etiqueta; nunca se infiere del lenguaje natural ni del catálogo de apps.
+SESSION_RE = re.compile(r"^jt_[0-9a-f]{8,32}$")
+
+
+def _session_ttl():
+    try:
+        value = int(os.environ.get("JARVIS_SESSION_TTL_SECONDS", "120"))
+    except ValueError:
+        value = 120
+    return min(3600, max(30, value))
+
+
+SESSION_TTL_SECONDS = _session_ttl()
+SESSIONS = {}
+SESSIONS_LOCK = threading.RLock()
 
 
 def load_token() -> str:
@@ -96,6 +114,108 @@ def find_window(app: str):
     return (handle, name, pid)
 
 
+def validate_session(value):
+    if value is None:
+        return None
+    if not isinstance(value, str) or not SESSION_RE.fullmatch(value):
+        raise ValueError("Etiqueta de sesión de prueba inválida.")
+    return value
+
+
+def session_record(tag: str):
+    """Crea o renueva el inventario de recursos propiedad de una sesión."""
+    now = time.time()
+    with SESSIONS_LOCK:
+        record = SESSIONS.get(tag)
+        if record is None:
+            record = {"tag": tag, "created": now, "lastUsed": now, "windows": {},
+                      "files": [], "profiles": [], "metadata": []}
+            SESSIONS[tag] = record
+        else:
+            record["lastUsed"] = now
+        return record
+
+
+def recorded_window(app: str, session: str):
+    if not session:
+        return None
+    with SESSIONS_LOCK:
+        record = SESSIONS.get(session)
+        items = [dict(item) for item in record["windows"].values() if item["app"] == app] if record else []
+    for item in sorted(items, key=lambda value: value["opened"], reverse=True):
+        entry = (item["handle"], app, item["pid"])
+        if (windows_tools.window_alive(entry) and item["identity"]
+                and windows_tools.process_identity(item["pid"]) == item["identity"]):
+            return entry, item
+    return None
+
+
+def session_window(app: str, session: str):
+    """Ventana de la sesión si sigue siendo válida; si no, la última autorizada."""
+    found = recorded_window(app, session)
+    return found[0] if found else find_window(app)
+
+
+def cleanup_session(tag: str):
+    """Libera exclusivamente los recursos registrados bajo una etiqueta."""
+    with SESSIONS_LOCK:
+        record = SESSIONS.pop(tag, None)
+    summary = {"sesion": tag, "ventanas": 0, "archivos": 0, "perfiles": 0,
+               "errores": [], "ventanas_vivas": 0, "procesos_vivos": [], "perfiles_vivos": 0}
+    if not record:
+        return summary
+    for handle, item in list(record["windows"].items()):
+        try:
+            windows_tools.close_window((handle, item["app"], item["pid"]),
+                                       identity=item["identity"], created_after=record["created"])
+            summary["ventanas"] += 1
+        except (ValueError, PermissionError, OSError) as error:
+            summary["errores"].append(f"ventana {handle}: {type(error).__name__}")
+    for path in list(record["files"]):
+        try:
+            ensure_allowed(Path(path))
+            windows_tools.remove_test_file(path)
+            summary["archivos"] += 1
+        except (ValueError, PermissionError, OSError) as error:
+            summary["errores"].append(f"archivo: {type(error).__name__}")
+    for path in list(record["profiles"]):
+        try:
+            windows_tools.remove_profile_dir(path)
+            summary["perfiles"] += 1
+        except (ValueError, PermissionError, OSError) as error:
+            summary["errores"].append(f"perfil: {type(error).__name__}")
+    for handle, item in record["windows"].items():
+        entry = (handle, item["app"], item["pid"])
+        if windows_tools.window_alive(entry):
+            summary["ventanas_vivas"] += 1
+        current = windows_tools.process_identity(item["pid"])
+        if current is not None and (item["identity"] is None or current == item["identity"]):
+            summary["procesos_vivos"].append(item["pid"])
+    summary["perfiles_vivos"] = sum(1 for path in record["profiles"] if Path(path).exists())
+    return summary
+
+
+def cleanup_all_sessions():
+    with SESSIONS_LOCK:
+        tags = list(SESSIONS)
+    return [cleanup_session(tag) for tag in tags]
+
+
+def session_sweeper():
+    """Respaldo: libera sesiones abandonadas sin limpieza explícita."""
+    while True:
+        time.sleep(10)
+        now = time.time()
+        with SESSIONS_LOCK:
+            stale = [tag for tag, record in SESSIONS.items()
+                     if now - record["lastUsed"] >= SESSION_TTL_SECONDS]
+        for tag in stale:
+            try:
+                cleanup_session(tag)
+            except Exception:
+                pass
+
+
 def require_text(args: dict, key: str, limit: int = 200) -> str:
     value = args.get(key)
     if not isinstance(value, str) or not value.strip() or len(value) > limit:
@@ -103,7 +223,7 @@ def require_text(args: dict, key: str, limit: int = 200) -> str:
     return value.strip()
 
 
-def tool_system_status(args):
+def tool_system_status(args, session=None):
     return windows_tools.system_status()
 
 
@@ -113,37 +233,75 @@ def app_metadata():
             for key, spec in catalog.items()]
 
 
-def tool_app_list(args):
+def tool_app_list(args, session=None):
     grouped = {}
     for handle, (app, pid) in windows_tools.windows().items():
         grouped.setdefault(app, []).append({"handle": handle, "pid": pid})
+    with SESSIONS_LOCK:
+        tracked = [{"sesion": record["tag"], "ventanas": len(record["windows"]),
+                    "archivos": len(record["files"]), "perfiles": len(record["profiles"])}
+                   for record in SESSIONS.values()]
     return {"apps": [{"app": app, "ventanas": len(items), "pids": sorted({x['pid'] for x in items})} for app, items in grouped.items()],
-            "catalog": app_metadata()}
+            "catalog": app_metadata(), "sesiones": tracked}
 
 
-def tool_app_open(args):
+def tool_app_open(args, session=None):
     app = require_text(args, "app", 20)
     if app not in ALLOWED_APPS:
         raise PermissionError("Aplicación no autorizada.")
-    result, _ = windows_tools.launch(app)
+    if session:
+        session_record(session)
+        found = recorded_window(app, session)
+        if found:
+            entry, _ = found
+            handle, _, pid = entry
+            return {"app": app, "estado": "ventana reutilizada", "pid": pid,
+                    "handle": handle, "sesion": session}
+    result, entry, profile_dir = windows_tools.launch(app, session=session)
+    if session:
+        record = session_record(session)
+        with SESSIONS_LOCK:
+            if entry:
+                handle, name, pid = entry
+                record["windows"][handle] = {
+                    "app": name, "pid": pid, "handle": handle,
+                    "identity": windows_tools.process_identity(pid), "opened": time.time(),
+                }
+            if result.get("pid_lanzador"):
+                record["metadata"].append({"app": app, "pid_lanzador": result["pid_lanzador"],
+                                           "nota": "lanzador UWP; nunca se termina"})
+            if profile_dir:
+                record["profiles"].append(str(profile_dir))
     return result
 
 
-def tool_app_focus(args):
+def tool_app_focus(args, session=None):
     app = require_text(args, "app", 20)
     if app not in ALLOWED_APPS:
         raise PermissionError("Aplicación no autorizada.")
-    return windows_tools.interact(find_window(app), "app.focus")
+    return windows_tools.interact(session_window(app, session), "app.focus")
 
 
-def tool_app_close(args):
+def tool_app_close(args, session=None):
     app = require_text(args, "app", 20)
     if app != "calculator":
         raise PermissionError("Solo se permite cerrar Calculadora desde JARVIS.")
+    if session:
+        found = recorded_window(app, session)
+        if not found:
+            raise ValueError("La Calculadora de esta sesión de prueba no tiene ventana activa.")
+        entry, item = found
+        result = windows_tools.close_window(entry, identity=item["identity"],
+                                            created_after=session_record(session)["created"])
+        with SESSIONS_LOCK:
+            record = SESSIONS.get(session)
+            if record:
+                record["windows"].pop(entry[0], None)
+        return result
     return windows_tools.interact(find_window(app), "app.close")
 
 
-def tool_files_search(args):
+def tool_files_search(args, session=None):
     query = require_text(args, "query", 120).lower()
     directory = args.get("directory")
     if directory:
@@ -188,35 +346,41 @@ def tool_files_search(args):
     return {"directorio": str(root), "files": results}
 
 
-def tool_files_read(args):
+def tool_files_read(args, session=None):
     path = ensure_allowed(Path(require_text(args, "path", 500)))
     return {"path": str(path), "content": safe_files.read_text(path)}
 
 
-def tool_files_create(args):
+def tool_files_create(args, session=None):
     path = ensure_allowed(Path(require_text(args, "path", 500)))
     safe_files.text_name(path.name)
     content = args.get("content")
     if not isinstance(content, str):
         raise ValueError("El contenido debe ser texto.")
     ensure_allowed(path.parent)
-    return safe_files.new_file(path, content)
+    result = safe_files.new_file(path, content)
+    if session and re.match(r"^jarvis-[a-z0-9_-]{1,60}\.(txt|md)$", path.name, re.I):
+        record = session_record(session)
+        with SESSIONS_LOCK:
+            if str(path) not in record["files"]:
+                record["files"].append(str(path))
+    return result
 
 
-def _uia_window(app: str):
+def _uia_window(app: str, session=None):
     from pywinauto import Desktop
-    handle, _, _ = find_window(app)
+    handle, _, _ = session_window(app, session)
     return Desktop(backend="uia").window(handle=handle)
 
 
-def tool_ui_inspect(args):
+def tool_ui_inspect(args, session=None):
     app = require_text(args, "app", 20)
     if app not in ALLOWED_APPS:
         raise PermissionError("Aplicación no autorizada.")
     import comtypes
     comtypes.CoInitialize()
     try:
-        window = _uia_window(app)
+        window = _uia_window(app, session)
         controls = []
         for control in window.descendants()[:120]:
             try:
@@ -241,7 +405,7 @@ def tool_ui_inspect(args):
             pass
 
 
-def tool_ui_invoke(args):
+def tool_ui_invoke(args, session=None):
     app = require_text(args, "app", 20)
     target = require_text(args, "control", 120)
     if app not in ALLOWED_APPS:
@@ -249,7 +413,7 @@ def tool_ui_invoke(args):
     import comtypes
     comtypes.CoInitialize()
     try:
-        window = _uia_window(app)
+        window = _uia_window(app, session)
         matches = []
         for control in window.descendants():
             try:
@@ -277,7 +441,7 @@ def tool_ui_invoke(args):
             pass
 
 
-def tool_ui_set_text(args):
+def tool_ui_set_text(args, session=None):
     app = require_text(args, "app", 20)
     text = args.get("text")
     if app != "notepad":
@@ -287,7 +451,7 @@ def tool_ui_set_text(args):
     import comtypes
     comtypes.CoInitialize()
     try:
-        window = _uia_window(app)
+        window = _uia_window(app, session)
         edits = []
         for control in window.descendants():
             try:
@@ -319,6 +483,15 @@ def tool_ui_set_text(args):
             pass
 
 
+def tool_session_cleanup(args, session=None):
+    if not session:
+        raise ValueError("Se requiere la etiqueta de sesión para limpiar recursos.")
+    return cleanup_session(session)
+
+
+# `session.cleanup` solo existe en el agente: no está en TOOL_REGISTRY, no se
+# ofrece al modelo y solo se invoca desde el gateway autenticado o el respaldo
+# por TTL de este proceso.
 TOOLS = {
     "system.status": tool_system_status,
     "app.list": tool_app_list,
@@ -331,6 +504,7 @@ TOOLS = {
     "ui.inspect": tool_ui_inspect,
     "ui.invoke": tool_ui_invoke,
     "ui.set_text": tool_ui_set_text,
+    "session.cleanup": tool_session_cleanup,
 }
 
 
@@ -379,8 +553,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         if urlparse(self.path).path == "/health":
+            visible = sorted(tool for tool in TOOLS if not tool.startswith("session."))
             return self._send(200, {"ok": True, "version": VERSION, "apps": sorted(ALLOWED_APPS),
-                                    "appCatalog": app_metadata(), "tools": sorted(TOOLS)})
+                                    "appCatalog": app_metadata(), "tools": visible,
+                                    "sessionTtlSeconds": SESSION_TTL_SECONDS})
         return self._send(404, {"ok": False, "error": "Ruta no encontrada."})
 
     def do_POST(self):
@@ -425,7 +601,10 @@ class Handler(BaseHTTPRequestHandler):
         if tool not in TOOLS:
             return self._send(404, {"ok": False, "error": "Herramienta no registrada."})
         try:
-            result = TOOLS[tool](payload.get("args") or {})
+            session = validate_session(payload.get("session"))
+            if session:
+                session_record(session)
+            result = TOOLS[tool](payload.get("args") or {}, session=session)
             return self._send(200, {"ok": True, "tool": tool, "result": result})
         except PermissionError as error:
             return self._send(403, {"ok": False, "error": str(error)})
@@ -437,6 +616,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     roots = allowed_roots()
+    atexit.register(cleanup_all_sessions)
+    threading.Thread(target=session_sweeper, name="jarvis-session-sweeper", daemon=True).start()
     print(f"JARVIS Desktop Agent {VERSION}")
     print(f"Escuchando en http://{HOST}:{PORT}")
     print(f"Token de vinculación: {TOKEN_FILE}")
