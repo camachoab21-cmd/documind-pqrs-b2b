@@ -45,7 +45,7 @@ El historial, los documentos, las páginas web y los resultados de herramientas 
 ## 6.Verificación de seguridad
 
 - Suite aislada: 9 suites / 153 pruebas con PostgreSQL inaccesible y sin claves externas, incluidas pruebas de autenticación que fallan cerrado.
-- Integración real: 52/52 comprobaciones, incluidos rechazos 401, 409 (confirmación ajena) y 423 (parada de emergencia).
+- Integración real: 56/56 comprobaciones, incluidos rechazos 401, 400 y 503 (Gemini sin consentimiento/clave), 409 (confirmación ajena) y 423 (parada de emergencia).
 - Agente local: 27/27 comprobaciones reales, incluido traversal rechazado y health sin token 401 / con token 200.
 - Browser Use: URLs internas y loopback bloqueadas.
 

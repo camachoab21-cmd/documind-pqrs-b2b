@@ -50,6 +50,6 @@ El modo `assistant` solo permite herramientas de riesgo `read` o `ui`. El modo `
 - Browser Use: `browser.open https://example.com` devolvió el título real `Example Domain`; URLs internas y loopback bloqueadas.
 - Web search: consulta real a Datos Abiertos de Colombia con fuente y URL verificables.
 - Inferencia Ollama local: consulta corta con razonamiento desactivado respondió en 22 s (`Hola, ¿en qué puedo ayudarte?`) y vía HTTP en 26 s.
-- Confirmaciones, cancelación, parada de emergencia, rutinas, historial, preferencias y auditoría: verificados contra PostgreSQL real en la integración 52/52.
+- Confirmaciones, cancelación, parada de emergencia, rutinas, historial, preferencias y auditoría: verificados contra PostgreSQL real en la integración 56/56.
 
 La evidencia detallada y la distinción entre pruebas aisladas e integraciones reales están en [`JARVIS_PRUEBAS.md`](JARVIS_PRUEBAS.md).
