@@ -11,6 +11,41 @@ import { procesarFormularioConVision } from '../services/vision.service.js';
 import { registrarAccesoVision } from './vision.controller.js';
 import db from '../config/db.js';
 
+/**
+ * Normaliza y valida un identificador de hilo antes de cualquier consulta.
+ * Devuelve null cuando no se envió hilo y NaN cuando el formato es inválido.
+ */
+function normalizarThreadId(raw) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  const texto = String(raw).trim();
+  return /^[1-9]\d{0,17}$/.test(texto) ? texto : NaN;
+}
+
+/**
+ * Control de propiedad de conversaciones. Se ejecuta antes de leer o escribir
+ * mensajes para impedir IDOR mediante thread_id. La escritura queda reservada
+ * al propietario; la lectura puede habilitarse para ADMIN de forma explícita.
+ */
+async function asegurarPropietarioHilo(threadId, user, { permitirAdmin = false } = {}) {
+  const filas = await db.query(
+    'SELECT usuario_id FROM chat_threads WHERE id = ? LIMIT 1',
+    [threadId]
+  );
+  if (!filas || filas.length === 0) {
+    const error = new Error('Hilo de chat no encontrado.');
+    error.status = 404;
+    throw error;
+  }
+  const propietario = Number(filas[0].usuario_id);
+  const esAdmin = permitirAdmin && (user?.rol || '').toUpperCase() === 'ADMIN';
+  if (!esAdmin && propietario !== Number(user?.id)) {
+    const error = new Error('No tiene permisos para acceder a este hilo.');
+    error.status = 403;
+    throw error;
+  }
+  return propietario;
+}
+
 const PRESUPUESTO_VECTORIAL_MS = 250;
 const PRESUPUESTO_VECTORIAL_AMPLIO_MS = 200;
 const PRESUPUESTO_LEXICO_MS = 300;
@@ -457,6 +492,9 @@ async function manejarConsultaCopilotoTicket(req, res, { query, ticket_id, threa
     });
   }
 
+  // Defensa en profundidad: el hilo debe pertenecer al usuario autenticado.
+  if (thread_id) await asegurarPropietarioHilo(thread_id, req.user);
+
   const ticketId = String(ticket_id || '').trim();
   if (!/^[A-Za-z0-9._-]{3,40}$/.test(ticketId)) {
     return res.status(400).json({ ok: false, mensaje: 'Identificador de ticket PQRS inválido.' });
@@ -572,18 +610,26 @@ Reglas estrictas:
 export async function consultarRAG(req, res) {
   const inicioConsulta = Date.now();
   const latenciaActual = () => Date.now() - inicioConsulta;
-  const { query, repositorio_id, thread_id, ticket_id } = req.body;
+  const { query, repositorio_id, ticket_id } = req.body;
+  const threadId = normalizarThreadId(req.body.thread_id);
 
   if (!query || query.trim().length === 0) {
     return res.status(400).json({ ok: false, mensaje: 'La consulta no puede estar vacía.' });
   }
 
+  if (Number.isNaN(threadId)) {
+    return res.status(400).json({ ok: false, mensaje: 'Identificador de hilo inválido.' });
+  }
+
   try {
+    // Ningún hilo puede leerse ni escribirse sin comprobar su propietario.
+    if (threadId) await asegurarPropietarioHilo(threadId, req.user);
+
     if (ticket_id) {
       return await manejarConsultaCopilotoTicket(req, res, {
         query: query.trim(),
         ticket_id,
-        thread_id,
+        thread_id: threadId,
         inicioConsulta,
       });
     }
@@ -643,7 +689,7 @@ export async function consultarRAG(req, res) {
             ok: true,
             respuesta: 'No se encontraron repositorios asignados a su departamento para consultar.',
             fuentes_citadas: [],
-            thread_id: thread_id || null,
+            thread_id: threadId || null,
             latencia_ms: latenciaActual(),
             modelo_usado: 'sin-repositorios',
           });
@@ -654,11 +700,11 @@ export async function consultarRAG(req, res) {
 
     // Recuperar los últimos 6 mensajes del hilo como contexto conversacional
     let contextoConversacional = '';
-    if (thread_id) {
+    if (threadId) {
       try {
         const historial = await db.query(
           'SELECT rol, contenido FROM chat_messages WHERE thread_id = ? ORDER BY creado_en DESC, id DESC LIMIT 6',
-          [thread_id]
+          [threadId]
         );
         if (historial && historial.length > 0) {
           contextoConversacional = historial
@@ -901,16 +947,16 @@ export async function consultarRAG(req, res) {
     }));
 
     // 5. Guardar en el historial si hay thread_id
-    if (thread_id) {
+    if (threadId) {
       // Mensaje de usuario
       await db.query(
         'INSERT INTO chat_messages (thread_id, rol, contenido) VALUES (?, ?, ?)',
-        [thread_id, 'user', query]
+        [threadId, 'user', query]
       );
       // Mensaje de IA
       await db.query(
         'INSERT INTO chat_messages (thread_id, rol, contenido, fuentes) VALUES (?, ?, ?, ?)',
-        [thread_id, 'ia', respuestaTexto, JSON.stringify(fuentesCitadas)]
+        [threadId, 'ia', respuestaTexto, JSON.stringify(fuentesCitadas)]
       );
     }
 
@@ -918,19 +964,23 @@ export async function consultarRAG(req, res) {
       ok: true,
       respuesta: respuestaTexto,
       fuentes_citadas: fuentesCitadas,
-      thread_id: thread_id || null,
+      thread_id: threadId || null,
       latencia_ms: latenciaActual(),
       modelo_usado: modeloUsado,
     });
   } catch (error) {
+    if (error.status === 403 || error.status === 404 || error.status === 400) {
+      return res.status(error.status).json({ ok: false, mensaje: error.message });
+    }
+
     console.error('Error general en Chat RAG:', error);
 
     const fallbackResponse = generarRespuestaAnaliticaRespaldo(null, query);
 
-    if (thread_id) {
+    if (threadId) {
       try {
-        await db.query('INSERT INTO chat_messages (thread_id, rol, contenido) VALUES (?, ?, ?)', [thread_id, 'user', query]);
-        await db.query('INSERT INTO chat_messages (thread_id, rol, contenido, fuentes) VALUES (?, ?, ?, ?)', [thread_id, 'ia', fallbackResponse, JSON.stringify([])]);
+        await db.query('INSERT INTO chat_messages (thread_id, rol, contenido) VALUES (?, ?, ?)', [threadId, 'user', query]);
+        await db.query('INSERT INTO chat_messages (thread_id, rol, contenido, fuentes) VALUES (?, ?, ?, ?)', [threadId, 'ia', fallbackResponse, JSON.stringify([])]);
       } catch (dbErr) {
         console.error('Error guardando fallback en bd', dbErr);
       }
@@ -940,7 +990,7 @@ export async function consultarRAG(req, res) {
       ok: true,
       respuesta: fallbackResponse,
       fuentes_citadas: [],
-      thread_id: thread_id || null,
+      thread_id: threadId || null,
       latencia_ms: latenciaActual(),
       modelo_usado: 'respaldo-heuristico',
     });
@@ -1086,7 +1136,12 @@ export async function consultarChatConImagen(req, res) {
       return res.status(400).json({ ok: false, mensaje: 'Debe adjuntar una imagen o formulario escaneado.' });
     }
 
-    const { query, thread_id, repositorio_id } = req.body;
+    const { query, repositorio_id } = req.body;
+    const threadId = normalizarThreadId(req.body.thread_id);
+    if (Number.isNaN(threadId)) {
+      return res.status(400).json({ ok: false, mensaje: 'Identificador de hilo inválido.' });
+    }
+    if (threadId) await asegurarPropietarioHilo(threadId, req.user);
     const usuarioId = req.user?.email || req.user?.nombre || 'USUARIO_CHAT';
     const file = req.file;
     const fileBuffer = fs.readFileSync(file.path);
@@ -1138,16 +1193,16 @@ export async function consultarChatConImagen(req, res) {
     }
 
     // Persistir en base de datos si hay thread activo
-    if (thread_id) {
+    if (threadId) {
       try {
         const textoUser = query && query.trim().length > 0 ? query : `[Imagen adjunta: ${file.originalname}]`;
         await db.query(
           'INSERT INTO chat_messages (thread_id, rol, contenido) VALUES (?, ?, ?)',
-          [thread_id, 'user', textoUser]
+          [threadId, 'user', textoUser]
         );
         await db.query(
           'INSERT INTO chat_messages (thread_id, rol, contenido, fuentes) VALUES (?, ?, ?, ?)',
-          [thread_id, 'ia', respuestaTexto, JSON.stringify([])]
+          [threadId, 'ia', respuestaTexto, JSON.stringify([])]
         );
       } catch (dbErr) {
         console.warn('[Chat Multimodal] Advertencia al persistir mensaje en BD:', dbErr.message);
