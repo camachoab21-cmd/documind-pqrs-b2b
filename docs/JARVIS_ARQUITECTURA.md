@@ -9,26 +9,29 @@ JARVIS es un asistente de operaciones dentro del monolito modular Express/React 
 Decisiones arquitectónicas relevantes:
 
 1. **Política en código, no en prompts.** Permisos, riesgo y confirmación se definen en `TOOL_REGISTRY` (`backend/jarvis/tools.js`) y se validan en el servidor.
-2. **Plan acotado.** El texto del usuario se convierte en un plan determinista de herramientas registradas (máximo 8 pasos). No se ejecuta código generado por el modelo.
-3. **Proveedor intercambiable.** Gemini existente y Ollama local opcional. Sin clave o modelo local disponible, JARVIS informa el estado real y mantiene herramientas deterministas; no simula IA.
-4. **Persistencia PostgreSQL.** Esquema `database/migrations/jarvis_001.sql` más `ensureSchema()` idempotente en el arranque.
-5. **Agente local con privilegios mínimos.** Lista cerrada de aplicaciones, directorios permitidos, token de vinculación y validación de `Host`/`Origin`.
-6. **Navegación pública y acceso local separados.** SSRF protege el conector público; el agente local y Ollama son conectores específicos con destinos fijos en loopback.
+2. **Enrutamiento determinista primero.** `backend/jarvis/router.js` traduce lenguaje natural a intenciones y pasos registrados. El modelo solo interviene como segunda opinión en instrucciones conversacionales ambiguas, y su propuesta se filtra con `validateModelSteps()` antes de ejecutarse. No se ejecuta código generado por el modelo.
+3. **Catálogo de capacidades como fuente de verdad.** `backend/jarvis/capabilities.js` define aplicaciones, aliases, parámetros y límites. `capabilities.describe` responde preguntas sobre lo que JARVIS puede hacer sin inferencia, evitando afirmaciones inventadas.
+4. **Proveedor intercambiable.** Gemini existente y Ollama local opcional. Sin clave o modelo local disponible, JARVIS informa el estado real y mantiene herramientas deterministas; no simula IA.
+5. **Persistencia PostgreSQL.** Esquema `database/migrations/jarvis_001.sql` más `ensureSchema()` idempotente en el arranque.
+6. **Agente local con privilegios mínimos.** Lista cerrada de aplicaciones, directorios permitidos, token de vinculación y validación de `Host`/`Origin`.
+7. **Navegación pública y acceso local separados.** SSRF protege el conector público; el agente local y Ollama son conectores específicos con destinos fijos en loopback.
+8. **Dispositivos sensibles no equiparados a apps.** Abrir Cámara de Windows es una acción de aplicación permitida; activar el sensor, capturar, grabar, escuchar micrófono o transmitir son operaciones no implementadas y se rechazan explícitamente.
 
 ## 2. Componentes
 
 | Componente | Archivos | Responsabilidad |
 |---|---|---|
 | Gateway HTTP | `backend/routes/jarvis.routes.js`, `backend/jarvis/controller.js` | Auth JWT, RBAC derivado de sesión, rate limiting, validación estricta de argumentos, manejo de errores. |
-| Núcleo/orquestador | `backend/jarvis/orchestrator.js` | Ejecución con `runId`, plazos, cancelación, parada de emergencia, confirmaciones de un solo uso y auditoría. |
+| Núcleo/orquestador | `backend/jarvis/orchestrator.js` | Ejecución con `runId`, plazos, cancelación (incluida la clasificación), parada de emergencia, confirmaciones de un solo uso y auditoría. |
 | Política | `backend/jarvis/policy.js` | Errores tipados, normalización de texto, roles operativos, comprobaciones de autorización. |
-| Registro de herramientas | `backend/jarvis/tools.js` | 16 herramientas con esquema de entrada, riesgo, tiempo límite y confirmación. Planificador acotado; consultas PQRS y documentales con filtros de usuario/departamento. |
-| Proveedores | `backend/jarvis/models.js` | Gemini existente (con consentimiento explícito para nube) y Ollama local descubierto vía `/api/tags` y `/api/show`. Instrucciones de no confiar en datos externos. |
+| Registro de herramientas | `backend/jarvis/tools.js` | 17 herramientas con esquema de entrada, riesgo, tiempo límite y confirmación; consultas PQRS y documentales con filtros de usuario/departamento. |
+| Enrutador y capacidades | `backend/jarvis/router.js`, `backend/jarvis/capabilities.js` | Clasificación determinista de intenciones, detección de peticiones sensibles, catálogo de apps y validación de planes propuestos por el modelo. |
+| Proveedores | `backend/jarvis/models.js` | Gemini existente (con consentimiento explícito para nube) y Ollama local descubierto vía `/api/tags` y `/api/show`. Instrucciones de no confiar en datos externos, esquema JSON `answer`, `think:false`, caché breve de detección y clasificador opcional con plazo propio. |
 | Web y Browser | `backend/jarvis/web.js`, `backend/jarvis/browser.js` | Búsqueda en fuente pública autorizada, extracción de texto, navegación con Edge aislado mediante `puppeteer-core`, perfil temporal y protección SSRF. |
-| Agente local | `backend/jarvis/desktop.js`, `desktop/jarvis_desktop.py`, `desktop/windows_tools.py`, `desktop/safe_files.py` | Comunicación loopback autenticada; estado real del equipo, aplicaciones permitidas, archivos autorizados y UI Automation. |
+| Agente local | `backend/jarvis/desktop.js`, `desktop/jarvis_desktop.py`, `desktop/windows_tools.py`, `desktop/safe_files.py` | Comunicación loopback autenticada; estado real del equipo, 9 apps en catálogo, detección UWP por registro de Windows, directorios permitidos y UI Automation. |
 | Memoria | `backend/jarvis/store.js` | Preferencias, turnos, eventos de auditoría y estado de salud de PostgreSQL. |
 | Automatizaciones | `backend/jarvis/routines.js` | Rutinas PQRS persistentes, ejecución manual y programación opcional con `America/Bogota`. |
-| Interfaz | `frontend/src/pages/Jarvis.jsx`, `frontend/src/services/jarvis.js`, `frontend/src/components/useJarvisVoice.js` | Chat, historial, herramientas, confirmaciones, planes, estados, voz configurable y selector de proveedor. Ruta lazy `/jarvis`. |
+| Interfaz | `frontend/src/pages/Jarvis.jsx`, `frontend/src/components/JarvisHud.jsx`, `frontend/src/styles/jarvis-hud.css`, `frontend/src/services/jarvis.js`, `frontend/src/components/useJarvisVoice.js` | Chat, HUD animado con núcleo y ondas de voz, telemetría real, línea de tiempo de operaciones, confirmaciones, navegación automática, estados, temas y voz configurable. Ruta lazy `/jarvis`. |
 
 ## 3. Flujo de una solicitud
 
@@ -39,7 +42,11 @@ Usuario (React /jarvis, JWT)
 Gateway Express  --- verifica token, rol, cuerpo y límite de frecuencia
         |
         v
-Orquestador      --- runId, modo, emergencia, concurrencia, plan acotado
+Orquestador      --- runId, modo, emergencia, concurrencia
+        |
+        +--> Enrutador determinista --- intención + pasos registrados
+        |       `-- ambigüedad conversacional -> clasificador Ollama opcional
+        |                                      -> validateModelSteps()
         |
         +--> herramientas registradas (PQRS, documentos, web, navegador, desktop)
         |       |-- validan argumentos y permisos en servidor
@@ -52,10 +59,10 @@ Orquestador      --- runId, modo, emergencia, concurrencia, plan acotado
 Auditoría + PostgreSQL (turnos, preferencias, eventos)
         |
         v
-Respuesta con estado, pasos, fuentes y proveedor real utilizado
+Respuesta con estado, pasos, fuentes, acciones y proveedor real utilizado
 ```
 
-Contrato de respuesta de `/api/jarvis/run`: `status`, `runId`, `turnId`, `answer`, `sources`, `actions`, `steps`, `provider`, `model`, `mode`, `startedAt`, `finishedAt`, `durationMs`. Los pasos incluyen `id`, `name`, `status`, `durationMs`, `summary`, `sources` y `data` cuando aplica.
+Contrato de respuesta de `/api/jarvis/run`: `status`, `runId`, `turnId`, `answer`, `sources`, `actions`, `steps`, `provider`, `model`, `mode`, `startedAt`, `finishedAt`, `durationMs`. Los pasos incluyen `id`, `name`, `status`, `durationMs`, `summary`, `sources` y `data` cuando aplica. El campo `actions` permite a la interfaz navegar a una ruta interna autorizada tras la respuesta.
 
 Contrato de herramienta directa `POST /api/jarvis/tool/:tool`: cuerpo `{ args, confirmationId? }`. Una acción sensible responde `202` con `confirmation` (`id`, `tool`, `summary`, `expiresAt`); la aprobación se consume una sola vez y exige el mismo usuario, herramienta y argumentos.
 
@@ -77,7 +84,7 @@ La migración es idempotente y no destructiva. `ensureSchema()` se ejecuta en ca
 - **Supervisado (predeterminado):** ejecuta herramientas permitidas y pide confirmación para acciones sensibles.
 - **Automatización autorizada:** rutinas previamente creadas y activadas por el usuario, con frecuencia y permisos vigentes.
 
-Estados visibles en la interfaz: disponible, escuchando, procesando, planificando, ejecutando, esperando autorización, respondiendo, completado, cancelado, error y desconectado.
+Estados visibles en la interfaz: disponible, escuchando, procesando, planificando, ejecutando, esperando autorización, respondiendo, completado, cancelado, error y desconectado. El HUD muestra el progreso real de los pasos y la telemetría devuelta por el agente local. La paleta (fondo `#050914`, azul/cian `#023e5c`/`#2167e4`, violeta `#5c219b`) se obtuvo por análisis programático de las referencias visuales; los archivos de terceros no se versionan ni publican.
 
 ## 6. Arranque y pruebas
 
@@ -88,8 +95,9 @@ Verificación detallada: [`JARVIS_PRUEBAS.md`](JARVIS_PRUEBAS.md), [`JARVIS_HERR
 ## 7. Limitaciones reales
 
 - Sin `GEMINI_API_KEY` no hay inferencia Gemini; sin modelo Ollama local no hay conversación generativa. El proveedor `local` es un mensaje honesto de indisponibilidad, no un modelo.
+- Abrir la app Cámara no activa el sensor ni produce imágenes; la captura, grabación, escucha de micrófono y transmisión no están implementadas.
 - Los modelos locales disponibles pueden ser lentos en CPU; el tiempo máximo de una ejecución está acotado y una tarea que lo excede se cancela y se registra como error 504.
-- La voz usa Web Speech API del navegador; requiere micrófono y permiso del usuario, y puede depender de servicios del navegador. No se ha certificado en todos los navegadores.
+- La voz usa Web Speech API del navegador; requiere micrófono y permiso del usuario, y no se ha certificado con prueba interactiva ni en todos los navegadores.
 - El agente local solo existe en Windows; en otros sistemas JARVIS muestra el estado desconectado y conserva las funciones de backend.
 - Browser Use usa un perfil aislado y no reutiliza sesiones personales; no elude CAPTCHA ni autenticación.
-- El planificador es determinista y acotado: no es un agente autónomo de propósito general ni interpreta cualquier instrucción como una secuencia libre de herramientas.
+- El enrutamiento es determinista y acotado; el clasificador opcional solo reordena herramientas registradas. No es un agente autónomo de propósito general ni interpreta cualquier instrucción como una secuencia libre de herramientas.

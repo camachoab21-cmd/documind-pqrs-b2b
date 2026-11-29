@@ -44,3 +44,6 @@ desktop/.venv/
 desktop/.agent_token
 desktop/__pycache__/
 *.pyc
+
+# JARVIS visual references (third-party assets, not published)
+docs/referencias-jarvis/

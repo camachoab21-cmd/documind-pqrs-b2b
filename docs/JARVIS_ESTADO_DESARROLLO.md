@@ -1,7 +1,7 @@
 # Estado de desarrollo: DocuMind + JARVIS
 
 Auditoría inicial: 2026-11-28, base `6d415d92a408e944cc75bfb0521e5fca3af2ed26`.
-Última actualización: 2026-11-29, rama `codex/documind-jarvis`, base de trabajo `94b97a8`.
+Última actualización: 2026-11-29, rama `codex/documind-jarvis`, base documentada `f877db1`.
 
 ## 1. Estado actual
 
@@ -9,23 +9,25 @@ JARVIS quedó implementado e integrado en el monolito modular Express/React. La 
 
 | Componente | Estado | Evidencia |
 |---|---|---|
-| Gateway `/api/jarvis/*` | Implementado | JWT, RBAC, rate limits, validación estricta, 16 herramientas expuestas. |
-| Núcleo y orquestador | Implementado | Planes acotados, confirmaciones de un solo uso, cancelación, parada de emergencia, auditoría y plazos configurables. |
+| Gateway `/api/jarvis/*` | Implementado | JWT, RBAC, rate limits, validación estricta, 17 herramientas expuestas. |
+| Núcleo y orquestador | Implementado | Enrutamiento determinista, clasificación opcional validada, confirmaciones de un solo uso, cancelación, parada de emergencia, auditoría y plazos configurables. |
+| Catálogo y capacidades | Implementado | `capabilities.js` y `router.js`; 9 apps posibles, 7 instaladas en el equipo de pruebas; cámara solo abre app, sin sensor/captura/transmisión. |
 | Memoria PostgreSQL | Implementada | `jarvis_001.sql` + `ensureSchema()` idempotente; preferencias, turnos, auditoría y rutinas persistidas e integradas. |
 | Proveedores | Implementados | Ollama local verificado con `qwen3:4b`; Gemini existente reutilizado, sin clave en este entorno. No hay IA simulada. |
 | Browser Use | Implementado | Edge aislado con `puppeteer-core`; título real de `example.com`, SSRF bloqueado. |
 | Agente Windows | Implementado | Loopback, token, Host/Origin, allowlists, UI Automation y archivos seguros; 27/27 comprobaciones reales. |
-| Interfaz `/jarvis` | Implementada | Ruta lazy, chat, herramientas, confirmaciones, estados, temas y voz configurable; 36/36 comprobaciones visuales. |
+| Interfaz `/jarvis` | Implementada | Ruta lazy, HUD animado, telemetría, línea de tiempo, chat, herramientas, confirmaciones, temas y voz configurable; 47/47 comprobaciones reales. |
 | Automatizaciones | Implementadas | Rutinas persistidas y ejecución manual verificada; scheduler por intervalos con `America/Bogota`, opcional. |
 | Scripts `01`–`06` | Implementados | Instalar, iniciar, probar, diagnosticar, detener solo PID propios y actualizar sin fusionar ni hacer push. |
 
 ## 2. Resultados de verificación
 
-- **Aislado:** 9 suites / 153 pruebas del backend con PostgreSQL inaccesible y sin claves externas.
+- **Aislado:** 9 suites / 155 pruebas del backend con PostgreSQL inaccesible y sin claves externas (`--runInBand --silent`).
 - **Integración real:** 56/56 comprobaciones contra backend, PostgreSQL aislado, Ollama y agente local.
-- **Agente local:** 27/27 comprobaciones reales de CPU/RAM/disco/batería, archivos, aplicaciones y UI Automation.
-- **Interfaz real:** 36/36 comprobaciones en 3 temas × 3 resoluciones, sin errores de consola y 0 px de desbordamiento.
-- **Compilación:** `npm run build` correcto (1839 módulos, chunk `Jarvis` ≈44 kB, principal 640,40 kB); único aviso de chunk principal mayor a 500 kB.
+- **Agente local:** 27/27 comprobaciones reales de CPU/RAM/disco/batería, archivos, 9 apps en catálogo / 7 instaladas, cámara, Calculadora y Bloc de notas, y UI Automation (45 controles y escritura verificada).
+- **Selección por lenguaje natural:** cámara abre la app; grabar/fotografiar se rechaza; la instrucción ambigua sobre recursos del servidor elige telemetría actual; capacidades se describen sin inferencia.
+- **Interfaz real:** 47/47 comprobaciones en 3 temas × 3 resoluciones y un recorrido E2E con lenguaje natural, confirmaciones, botones, parada de emergencia y navegación; sin errores de consola y 0 px de desbordamiento.
+- **Compilación:** `npm run build` correcto (1841 módulos, `Jarvis` CSS 5,01 kB / JS 53,03 kB, `index` CSS 73,12 kB / JS 640,55 kB); único aviso de chunk principal mayor a 500 kB.
 - **URL local verificada:** `http://127.0.0.1:5173/jarvis` (backend `5000`, agente `8765`, PostgreSQL aislado `55432`, Ollama `11434`).
 
 La matriz completa A01–A40 y la distinción entre pruebas aisladas, integraciones reales y pendientes están en [`JARVIS_PRUEBAS.md`](JARVIS_PRUEBAS.md).
@@ -35,17 +37,21 @@ La matriz completa A01–A40 y la distinción entre pruebas aisladas, integracio
 - RAG IDOR en `chat.controller.js`: validación de propiedad del hilo antes de consultar el modelo.
 - Autenticación fail-closed: eliminadas contraseña alternativa y acceso de demostración ante fallo de base de datos.
 - `db.query()` no añade `RETURNING id` cuando el INSERT ya declara su propio `RETURNING`; `savePreferences` usa `RETURNING user_id`.
-- Cancelación y parada de emergencia ampliadas a herramientas directas con errores 499 auditados.
-- UWP/ApplicationFrameHost y COM STA corregidos en el agente; control `Document` del Bloc de notas moderno soportado.
-- Prueba visual corregida para inyectar sesión y tema antes de que React monte.
-- Scripts heredados sin ruta personal de Docker ni cierre indiscriminado de procesos Node.
-- Inferencia local con `think:false` y salida JSON de un campo `answer`: evita exponer razonamiento interno y reduce latencia. El mensaje de indisponibilidad se excluye del historial enviado al modelo.
+- Cancelación y parada de emergencia ampliadas a herramientas directas y a la clasificación del modelo (`classificationRuns`), con errores 499/423 auditados.
+- UWP/ApplicationFrameHost y COM STA corregidos en el agente; la presencia de paquetes se detecta por registro de Windows y el Bloc de notas usa `System32/notepad.exe` para UI Automation confiable.
+- Enrutamiento determinista con sinónimos en español y `capabilities.describe` para responder qué puede hacer JARVIS sin inferir límites.
+- Diferenciación explícita entre abrir la aplicación Cámara y activar el sensor o capturar/transmitir contenido; las peticiones sensibles se rechazan con una respuesta verificable.
+- Inferencia local con `think:false` y salida JSON de un campo `answer`: evita exponer razonamiento interno y reduce latencia. El mensaje de indisponibilidad se excluye del historial enviado al modelo; el descubrimiento de Ollama se cachea 15 s y el clasificador tiene plazo propio.
 - Errores `JarvisError` conservan su código cuando falla un plan de un solo paso, en lugar de enmascararse como 502.
+- Prueba visual ampliada con un recorrido E2E real desde el navegador y corregida para inyectar sesión y tema antes de que React monte.
+- Scripts heredados sin ruta personal de Docker ni cierre indiscriminado de procesos Node.
 
 ## 4. Pendiente y limitaciones reales
 
 - Gemini nube requiere `GEMINI_API_KEY` y consentimiento explícito; no se ha ejecutado inferencia real ni se simulará sin clave.
 - Voz y micrófono requieren prueba interactiva con Web Speech API; dependen del navegador.
+- Activar el sensor de la cámara, tomar fotografías, grabar pantalla o video, escuchar el micrófono y transmitir imágenes no están implementados ni autorizados.
+- `docs/referencias-jarvis/` permanece sin seguimiento Git: se usó para derivar la paleta del HUD, pero sus imágenes no se publican.
 - Docker daemon y credenciales de PostgreSQL productivo no estuvieron disponibles; no se aplicaron migraciones a producción.
 - No se realizaron auditoría externa de penetración, compras, despliegue, push ni merge.
 - Ollama en CPU puede dejar una generación atascada si el cliente aborta; se reinició el servicio local con autorización y quedó documentado.
