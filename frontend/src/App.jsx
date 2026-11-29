@@ -13,6 +13,7 @@ import GestionPqrs from './pages/GestionPqrs';
 import PortalRadicacionPublica from './pages/PortalRadicacionPublica';
 import DigitalizacionVision from './pages/DigitalizacionVision';
 import TourGuiado from './components/TourGuiado';
+const Jarvis = React.lazy(() => import('./pages/Jarvis'));
 
 /**
  * Layout autenticado: sidebar + command bar + contenido, sin salir nunca del App Shell.
@@ -45,6 +46,7 @@ function AppLayout() {
         <AppHeader onOpenSidebar={() => setMobileNavOpen(true)} />
         <main className="min-w-0 flex-1">
           <Routes>
+            <Route path="/jarvis" element={<React.Suspense fallback={<p role="status" className="p-5">Abriendo JARVIS…</p>}><Jarvis /></React.Suspense>} />
             <Route path="/pqrs" element={<GestionPqrs />} />
             <Route path="/radicar" element={<PortalRadicacionPublica />} />
             <Route path="/vision" element={<DigitalizacionVision />} />

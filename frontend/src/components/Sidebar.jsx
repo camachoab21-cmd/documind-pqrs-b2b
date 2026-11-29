@@ -34,6 +34,7 @@ const SECCIONES_BASE = [
     id: 'conocimiento',
     titulo: 'Conocimiento & Copiloto IA',
     items: [
+      { to: '/jarvis', icon: BrainCircuit, label: 'JARVIS', descripcion: 'Asistente de operaciones' },
       { to: '/chat', icon: MessageSquare, label: 'Copiloto RAG IA', descripcion: '3.er repositorio oficial' },
       { to: '/ingesta', icon: UploadCloud, label: 'Repositorios & Ingesta', descripcion: 'Documentos y vectores' },
     ],
