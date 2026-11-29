@@ -102,6 +102,8 @@ Las comprobaciones de lenguaje natural se repitieron con un script temporal no v
 | A40 | Registro completo de herramientas | Integración real: 17 herramientas expuestas por `/api/jarvis/tools`, incluida `capabilities.describe` | PASS real |
 | A41 | Limpieza de recursos de prueba | Etiqueta `jt_` validada en gateway y agente; rechazo de etiqueta inválida y de `session` dentro de `args`; reutilización de ventana de la misma sesión; cierre con handle + PID + ruta + FILETIME; limpieza en `finally`, ante errores y por TTL. `session.cleanup` no aparece en `/health` ni en el manifiesto del modelo. | PASS real 0 huérfanos |
 
+Nota de verificación final: Alt+Tab en Windows 11 muestra cada pestaña de Chromium como una entrada independiente, por lo que una inspección solo con `EnumWindows` puede dar falsos negativos. El inventario final incluyó `Desktop(backend='uia')` y `TabItem` de todos los navegadores; las pestañas `DocuMind Enterprise — Plataforma RAG, PQRS & Agentes IA` alojadas en la ventana de ChatGPT se cerraron individualmente, sin cerrar ChatGPT ni sus otras pestañas. Quedan 0 pestañas DocuMind, 0 ventanas de navegador de prueba y 0 procesos `msedge`/`chrome`/`chromium`.
+
 ## 4. Limitaciones verificadas
 
 - Sin `GEMINI_API_KEY` no se ha ejecutado inferencia Gemini real. Se comprobó que la ausencia se informa con 503 y consentimiento previo; no se simula respuesta.
