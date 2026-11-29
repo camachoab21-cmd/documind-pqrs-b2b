@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -73,19 +74,38 @@ async function request(pathname, { method = 'GET', body, signal, timeoutMs = 600
     throw new JarvisError(502, 'El agente local devolvió una respuesta no válida.');
   }
   if (!response.ok || data?.ok !== true) {
-    throw new JarvisError(response.status === 401 ? 503 : 502, data?.error || 'El agente local rechazó la operación.');
+    const status = response.status === 401 ? 503 : response.status >= 400 && response.status < 600
+      ? response.status
+      : 502;
+    throw new JarvisError(status, data?.error || 'El agente local rechazó la operación.');
   }
   return data;
 }
 
+let statusCache = { at: 0, value: null };
+const STATUS_TTL_MS = 8000;
+
 export async function desktopStatus(signal) {
-  if (!desktopToken()) return { configured: false, available: false, detail: 'Sin token de vinculación.' };
+  signal?.throwIfAborted();
+  if (!desktopToken()) return { configured: false, available: false, detail: 'Sin token de vinculación.', apps: [] };
+  if (statusCache.value && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.value;
   try {
     const data = await request('/health', { signal, timeoutMs: 1800 });
-    return { configured: true, available: true, detail: 'Agente local conectado.', version: data.version || null };
+    const health = {
+      configured: true,
+      available: true,
+      detail: 'Agente local conectado.',
+      version: data.version || null,
+      apps: Array.isArray(data.appCatalog || data.apps)
+        ? (data.appCatalog || data.apps).map((app) => (typeof app === 'string' ? { key: app, label: app } : app))
+        : [],
+      tools: Array.isArray(data.tools) ? data.tools : [],
+    };
+    statusCache = { at: Date.now(), value: health };
+    return health;
   } catch (error) {
     signal?.throwIfAborted();
-    return { configured: true, available: false, detail: error.message };
+    return { configured: true, available: false, detail: error.message, apps: [] };
   }
 }
 

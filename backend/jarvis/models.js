@@ -21,6 +21,8 @@ function limiteEntero(nombre, valorPorDefecto, minimo, maximo) {
 
 const OLLAMA_MAX_TOKENS = limiteEntero('JARVIS_OLLAMA_MAX_TOKENS', 400, 64, 1024);
 const OLLAMA_TIMEOUT_MS = limiteEntero('JARVIS_OLLAMA_TIMEOUT_MS', 170000, 15000, 300000);
+const ROUTER_TIMEOUT_MS = limiteEntero('JARVIS_ROUTER_TIMEOUT_MS', 8000, 1500, 30000);
+let discoveryCache = { at: 0, value: { available: false, model: null } };
 const ollamaInstructions = `${instructions} Responde únicamente con un objeto JSON válido que contenga un único campo "answer" con esa respuesta. No incluyas razonamiento ni texto fuera del JSON.`;
 const unavailableAnswer = 'No hay un modelo de lenguaje disponible en este momento. Puedo seguir ejecutando herramientas deterministas autorizadas: consultar PQRS, buscar documentos, revisar el estado del computador, buscar archivos y abrir módulos. Selecciona Gemini u Ollama en la configuración para conversación libre.';
 const answerSchema = {
@@ -61,7 +63,7 @@ async function jsonLimited(response, maxBytes) {
   }
 }
 
-export async function discoverOllama(signal) {
+async function discoverOllamaFresh(signal) {
   try {
     const response = await fetch(base + '/api/tags', {
       redirect: 'error',
@@ -91,6 +93,15 @@ export async function discoverOllama(signal) {
   }
 }
 
+/** La detección se cachea brevemente: `/status` y `/run` no deben sondear Ollama en cada llamada. */
+export async function discoverOllama(signal) {
+  signal?.throwIfAborted();
+  if (Date.now() - discoveryCache.at < 15000) return discoveryCache.value;
+  const value = await discoverOllamaFresh(signal);
+  discoveryCache = { at: Date.now(), value };
+  return value;
+}
+
 export async function status(signal) {
   return {
     ollama: await discoverOllama(signal),
@@ -106,18 +117,25 @@ function sanitizeHistory(history) {
     .map((item) => ({ role: item.role, content: item.content.slice(0, 2000) }));
 }
 
-export async function converse({ text, provider = 'auto', cloudConsent = false, history = [], signal }) {
+function manifestInstructions(toolManifest) {
+  if (!Array.isArray(toolManifest) || toolManifest.length === 0) return '';
+  const lines = toolManifest.slice(0, 24).map((item) => `- ${item.id}: ${item.capability}. Parámetros: ${item.parameters?.join(', ') || 'ninguno'}. Riesgo: ${item.risk}. Confirmación: ${item.confirmation ? 'sí' : 'no'}.`);
+  return ` Catálogo real de herramientas disponibles (no puedes inventar otras ni ejecutarlas tú mismo): ${lines.join(' ')}`;
+}
+
+export async function converse({ text, provider = 'auto', cloudConsent = false, history = [], signal, toolManifest = [] }) {
   ensure(typeof text === 'string' && text.trim().length > 0, 400, 'La consulta no puede estar vacía.');
   const cleanHistory = sanitizeHistory(history);
-  const messages = [{ role: 'system', content: instructions }, ...cleanHistory, { role: 'user', content: text.slice(0, 4000) }];
-  const ollamaMessages = [{ role: 'system', content: ollamaInstructions }, ...cleanHistory, { role: 'user', content: text.slice(0, 4000) }];
+  const system = instructions + manifestInstructions(toolManifest);
+  const messages = [{ role: 'system', content: system }, ...cleanHistory, { role: 'user', content: text.slice(0, 4000) }];
+  const ollamaMessages = [{ role: 'system', content: ollamaInstructions + manifestInstructions(toolManifest) }, ...cleanHistory, { role: 'user', content: text.slice(0, 4000) }];
 
   if (provider === 'gemini') {
     ensure(cloudConsent === true, 400, 'Confirma el envío de esta consulta a Gemini.');
     ensure(isGeminiConfigured(), 503, 'Gemini no está configurado.');
     const response = await generarContenidoChatGemini({
       contents: [{ role: 'user', parts: [{ text }] }],
-      systemPrompt: instructions,
+      systemPrompt: system,
       presupuestoMaximoMs: 15000,
     });
     signal?.throwIfAborted();
@@ -155,7 +173,7 @@ export async function converse({ text, provider = 'auto', cloudConsent = false, 
     if (provider === 'auto' && cloudConsent === true && isGeminiConfigured()) {
       const response = await generarContenidoChatGemini({
         contents: [{ role: 'user', parts: [{ text }] }],
-        systemPrompt: instructions,
+        systemPrompt: system,
         presupuestoMaximoMs: 15000,
       });
       signal?.throwIfAborted();
@@ -170,4 +188,89 @@ export async function converse({ text, provider = 'auto', cloudConsent = false, 
     model: null,
     sources: [],
   };
+}
+
+const routeSchema = {
+  type: 'object',
+  properties: {
+    steps: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string' },
+          args: { type: 'object' },
+        },
+        required: ['id', 'args'],
+      },
+    },
+  },
+  required: ['steps'],
+};
+
+function safeParseSteps(content) {
+  try {
+    return JSON.parse(String(content || '')).steps;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Segunda opinión opcional para instrucciones ambiguas. El modelo solo puede
+ * proponer ids y argumentos del catálogo; la validación definitiva ocurre en
+ * `router.js` antes de cualquier ejecución. Se usa solo cuando la correspondencia
+ * determinista no es suficiente para evitar inferencia innecesaria.
+ */
+export async function classifyTool({ text, toolManifest = [], provider = 'auto', cloudConsent = false, signal }) {
+  ensure(typeof text === 'string' && text.trim().length > 0, 400, 'La consulta no puede estar vacía.');
+  const catalog = Array.isArray(toolManifest) ? toolManifest.filter((item) => item.id !== 'chat' && item.id !== 'capabilities.describe') : [];
+  if (!catalog.length) return null;
+  const lines = catalog.map((item) => `${item.id} | ${item.capability} | args: ${item.parameters?.join(',') || 'ninguno'}${item.apps?.length ? ` | apps: ${item.apps.join(',')}` : ''}`).join('\n');
+  const system = [
+    'Eres un clasificador de intenciones de JARVIS. No converses ni expliques.',
+    'Traduce la instrucción del usuario a una secuencia corta de herramientas del catálogo real.',
+    'Nunca inventes identificadores, parámetros, apps, rutas ni URLs. Si no hay una herramienta clara, devuelve {"steps":[]}.',
+    'Para acciones de dispositivos sensibles (cámara, micrófono, grabación, transmisión) no propongas captura: solo se permite abrir la app Cámara con desktop.app.open.',
+    'Devuelve únicamente JSON con la forma {"steps":[{"id":"...","args":{...}}]} y máximo 4 pasos.',
+    `Catálogo:\n${lines}`,
+  ].join(' ');
+
+  if (provider === 'gemini' && cloudConsent && isGeminiConfigured()) {
+    const response = await generarContenidoChatGemini({
+      contents: [{ role: 'user', parts: [{ text: text.slice(0, 2000) }] }],
+      systemPrompt: system,
+      presupuestoMaximoMs: 10000,
+    });
+    return safeParseSteps(response?.texto);
+  }
+
+  const { model } = await discoverOllama(signal);
+  if (!model) return null;
+  try {
+    const controller = new AbortController();
+    const forward = () => controller.abort();
+    signal?.addEventListener('abort', forward, { once: true });
+    const timeout = setTimeout(() => controller.abort(new JarvisError(504, 'Clasificación agotada.')), ROUTER_TIMEOUT_MS);
+    timeout.unref?.();
+    const response = await fetch(base + '/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      redirect: 'error',
+      signal: AbortSignal.any([controller.signal]),
+      body: JSON.stringify({
+        model,
+        stream: false,
+        think: false,
+        format: routeSchema,
+        options: { num_predict: 120, num_ctx: 2048, temperature: 0 },
+        messages: [{ role: 'system', content: system }, { role: 'user', content: text.slice(0, 2000) }],
+      }),
+    });
+    const data = await jsonLimited(response, 64 * 1024);
+    return safeParseSteps(data?.message?.content);
+  } catch {
+    signal?.throwIfAborted();
+    return null;
+  }
 }

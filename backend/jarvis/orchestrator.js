@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import { JarvisError, ensure, inputText } from './policy.js';
-import { TOOL_REGISTRY, listTickets, plan, searchDocuments } from './tools.js';
+import { TOOL_REGISTRY, listTickets, planDetailed, searchDocuments } from './tools.js';
+import { capabilityAnswer, toolManifest } from './capabilities.js';
+import { validateModelSteps, publicQueryRequested } from './router.js';
 import { searchPublic } from './web.js';
 import { openPublicPage } from './browser.js';
-import { converse } from './models.js';
+import { classifyTool, converse, status as providerStatus } from './models.js';
 import { callDesktop, desktopStatus } from './desktop.js';
 import { audit, recentConversation, saveTurn } from './store.js';
 
@@ -16,9 +18,11 @@ const MAX_RUN_MS = (() => {
   return Math.min(300000, Math.max(15000, Math.floor(valor)));
 })();
 const CONFIRMATION_MS = 5 * 60 * 1000;
+const MODEL_ROUTER_ENABLED = !/^(0|false|no)$/i.test(String(process.env.JARVIS_MODEL_ROUTER ?? '1'));
 const ALLOWED_PATHS = new Set(['/vision', '/radicar', '/dashboard', '/pqrs', '/ingesta', '/chat', '/jarvis']);
 
 const activeRuns = new Map();
+const classificationRuns = new Map();
 const directRuns = new Map();
 const emergencyStops = new Map();
 const confirmations = new Map();
@@ -80,6 +84,8 @@ export function stopUser(userId) {
   const abortReason = new JarvisError(499, 'Parada de emergencia activada.');
   const active = activeRuns.get(userId);
   if (active) active.controller.abort(abortReason);
+  const classification = classificationRuns.get(userId);
+  if (classification) classification.abort(abortReason);
   const direct = directRuns.get(userId);
   if (direct) direct.abort(abortReason);
   return emergencyStatus(userId);
@@ -94,8 +100,10 @@ export function cancelUser(userId) {
   const reason = new JarvisError(499, 'Tarea cancelada por el usuario.');
   const active = activeRuns.get(userId);
   const direct = directRuns.get(userId);
-  if (!active && !direct) return { cancelled: false, detail: 'No hay una ejecución activa.' };
+  const classification = classificationRuns.get(userId);
+  if (!active && !direct && !classification) return { cancelled: false, detail: 'No hay una ejecución activa.' };
   if (active) active.controller.abort(reason);
+  if (classification) classification.abort(reason);
   if (direct) direct.abort(reason);
   return { cancelled: true, runId: active?.runId || direct?.runId || null };
 }
@@ -122,9 +130,20 @@ async function executeStep({ user, step, text, provider, cloudConsent, prefs, si
   if (step.id === 'pqrs.list') return listTickets(user, text, signal);
   if (step.id === 'docs.search') return searchDocuments(user, text, signal);
   if (step.id === 'web.search') return searchPublic(text, signal);
+  if (step.id === 'capabilities.describe') {
+    const [desktopState, providers] = await Promise.all([desktopStatus(signal), providerStatus(signal)]);
+    return {
+      answer: capabilityAnswer(step.args?.text || text, {
+        desktopAvailable: desktopState.available,
+        geminiConfigured: providers.gemini?.configured,
+      }),
+      sources: [],
+    };
+  }
   if (step.id === 'chat') {
-    const history = await recentConversation(user.id, 6);
-    return converse({ text, provider, cloudConsent, history, signal });
+    const [history, desktopState] = await Promise.all([recentConversation(user.id, 6), desktopStatus(signal)]);
+    const manifest = toolManifest(TOOL_REGISTRY, { desktopAvailable: desktopState.available });
+    return converse({ text, provider, cloudConsent, history, signal, toolManifest: manifest });
   }
   if (step.id === 'browser.open') {
     const page = await openPublicPage(step.args?.url, { signal, timeoutMs: TOOL_REGISTRY['browser.open'].timeoutMs });
@@ -154,7 +173,10 @@ function summarizeDesktop(tool, result) {
     ].join('\n');
   }
   if (tool === 'app.open' || tool === 'app.focus' || tool === 'app.close') {
-    return `${result.app}: ${result.estado}${result.pid ? ' (PID ' + result.pid + ')' : ''}`;
+    const base = `${result.app}: ${result.estado}${result.pid ? ' (PID ' + result.pid + ')' : ''}`;
+    return result.app === 'camera' && tool === 'app.open'
+      ? `${base}. Solo se abrió la aplicación; JARVIS no activó el sensor, tomó imágenes ni transmitió video.`
+      : base;
   }
   if (tool === 'files.search') {
     const items = Array.isArray(result.files) ? result.files : [];
@@ -186,10 +208,31 @@ export async function runJarvis({ user, body, preferences }) {
   if (emergency.active) throw new JarvisError(423, 'La parada de emergencia está activa. Restablécala para ejecutar nuevas tareas.');
   if (activeRuns.has(user.id)) throw new JarvisError(409, 'Ya hay una tarea de JARVIS en ejecución para este usuario.');
 
-  const publicQuery = /\b(internet|web|noticias|busca informacion actualizada|investiga)\b/.test(
-    text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  );
-  const steps = plan(text, { publicQuery });
+  const routing = planDetailed(text, { publicQuery: publicQueryRequested(text) });
+  let steps = routing.steps;
+  // La mayoría de las instrucciones se resuelven sin inferencia. Solo una
+  // intención conversacional ambigua pide una clasificación breve y validada.
+  if (MODEL_ROUTER_ENABLED && routing.needsModel && provider !== 'local' && !emergency.active) {
+    const desktopState = await desktopStatus();
+    const manifest = toolManifest(TOOL_REGISTRY, { desktopAvailable: desktopState.available });
+    const classifier = new AbortController();
+    classificationRuns.set(user.id, classifier);
+    try {
+      const proposal = await classifyTool({ text, toolManifest: manifest, provider, cloudConsent, signal: classifier.signal });
+      classifier.signal.throwIfAborted();
+      const validated = validateModelSteps(proposal, TOOL_REGISTRY);
+      if (validated) steps = validated;
+    } catch (error) {
+      if (classifier.signal.aborted) {
+        throw emergencyStatus(user.id).active
+          ? new JarvisError(423, 'Parada de emergencia activada.')
+          : new JarvisError(499, 'Tarea cancelada por el usuario.');
+      }
+      // Una clasificación no disponible no bloquea el plan determinista.
+    } finally {
+      classificationRuns.delete(user.id);
+    }
+  }
   ensure(steps.length > 0 && steps.length <= MAX_STEPS, 400, 'El plan excede el límite de pasos.');
 
   for (const step of steps) {

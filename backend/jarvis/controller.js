@@ -1,5 +1,6 @@
 import { JarvisError, ensure } from './policy.js';
 import { TOOL_REGISTRY } from './tools.js';
+import { ALLOWED_APP_KEYS } from './capabilities.js';
 import { status as providerStatus } from './models.js';
 import {
   cancelUser,
@@ -62,17 +63,24 @@ function validateArgs(tool, args) {
   for (const key of Object.keys(args)) {
     ensure(allowed.includes(key), 400, `Parámetro no permitido: ${key}`);
   }
-  const limits = { text: 2000, app: 20, query: 200, directory: 500, path: 500, content: 50000, url: 2000, control: 120 };
+  const limits = { text: 2000, app: 20, query: 120, directory: 500, path: 500, content: 48000, url: 2000, control: 120 };
+  for (const [key, definitionType] of Object.entries(definition.input || {})) {
+    if (definitionType.endsWith('?')) continue;
+    ensure(Object.prototype.hasOwnProperty.call(args, key), 400, `Falta el parámetro obligatorio: ${key}`);
+  }
   for (const [key, value] of Object.entries(args)) {
     if (key === 'content') {
-      ensure(typeof value === 'string' && value.length <= limits.content, 400, 'Contenido inválido.');
+      ensure(typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= limits.content, 400, 'Contenido inválido.');
       continue;
     }
     ensure(typeof value === 'string' && value.trim().length > 0 && value.length <= (limits[key] || 500), 400, `Parámetro inválido: ${key}`);
   }
-  if (tool === 'desktop.app.open' || tool === 'desktop.app.focus' || tool === 'desktop.app.close') {
-    ensure(['calculator', 'notepad', 'explorer', 'vscode', 'edge'].includes(args.app), 400, 'Aplicación no autorizada.');
+  if (Object.prototype.hasOwnProperty.call(args, 'app')) {
+    ensure(ALLOWED_APP_KEYS.includes(args.app), 400, 'Aplicación no autorizada.');
   }
+  if (tool === 'desktop.app.close') ensure(args.app === 'calculator', 400, 'Solo se permite cerrar Calculadora.');
+  if (tool === 'desktop.ui.set_text') ensure(args.app === 'notepad', 400, 'La escritura solo está permitida en el Bloc de notas.');
+  if (tool === 'web.search') ensure(args.text.length <= 250, 400, 'La consulta pública es demasiado larga.');
   return args;
 }
 
@@ -100,6 +108,7 @@ export const getStatus = handle(async (req, res) => {
       description: definition.description,
       risk: definition.risk,
       confirmation: definition.confirmation,
+      input: definition.input,
     })),
   });
 });
