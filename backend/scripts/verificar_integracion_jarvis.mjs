@@ -8,8 +8,11 @@
  *
  * No crea usuarios ni modifica datos de producción. Los cambios que realiza
  * (preferencias, turnos, auditoría, rutina de prueba) quedan en la base aislada
- * configurada mediante las variables de entorno del backend.
+ * configurada mediante las variables de entorno del backend. Las ventanas que
+ * abra quedan bajo una etiqueta jt_... y se liberan en `finally`.
  */
+import crypto from 'node:crypto';
+
 const base = process.env.BASE_URL || 'http://127.0.0.1:5001';
 const email = process.env.JARVIS_TEST_EMAIL || 'jarvis.prueba@documind.test';
 const password = process.env.JARVIS_TEST_PASSWORD;
@@ -18,9 +21,11 @@ if (!password) {
   process.exit(1);
 }
 
+const session = `jt_${crypto.randomBytes(8).toString('hex')}`;
 const results = [];
 const skipped = [];
 let token = '';
+let cleaned = false;
 
 function check(id, ok, detail) {
   results.push({ id, ok, detail });
@@ -32,14 +37,17 @@ function skip(id, reason) {
   console.log(`SKIP ${id} :: ${reason}`);
 }
 
-async function api(path, { method = 'GET', body, auth = true, expect = [200] } = {}) {
+async function api(path, { method = 'GET', body, auth = true, expect = [200], withSession = true } = {}) {
+  const payload = withSession && body && typeof body === 'object' && path.startsWith('/api/jarvis/')
+    ? { ...body, session }
+    : body;
   const response = await fetch(base + path, {
     method,
     headers: {
       'Content-Type': 'application/json',
       ...(auth && token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: payload === undefined ? undefined : JSON.stringify(payload),
   });
   const text = await response.text();
   let json = null;
@@ -47,6 +55,40 @@ async function api(path, { method = 'GET', body, auth = true, expect = [200] } =
   check(`HTTP ${method} ${path} -> ${response.status}`, expect.includes(response.status), `esperado ${expect.join('/')}`);
   return { status: response.status, body: json };
 }
+
+async function cleanup() {
+  if (cleaned) return;
+  cleaned = true;
+  if (!token) {
+    console.log('SKIP A41 limpieza: no se obtuvo una sesión autenticada.');
+    return;
+  }
+  try {
+    const result = await api('/api/jarvis/session/cleanup', { method: 'POST', body: {} });
+    const info = result.body?.result || {};
+    check('A41 sesión de integración liberada sin huérfanos',
+      info.ventanas_vivas === 0 && Array.isArray(info.procesos_vivos) && info.procesos_vivos.length === 0
+        && info.perfiles_vivos === 0 && Array.isArray(info.errores) && info.errores.length === 0,
+      JSON.stringify(info));
+  } catch (error) {
+    check('A41 sesión de integración liberada sin huérfanos', false, error.message);
+  }
+}
+
+function abort(code) {
+  cleanup().finally(() => process.exit(code));
+}
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+  process.once(signal, () => abort(code));
+}
+process.once('uncaughtException', (error) => {
+  console.error('Excepción no controlada:', error.message);
+  abort(1);
+});
+process.once('unhandledRejection', (error) => {
+  console.error('Rechazo no controlado:', error?.message || error);
+  abort(1);
+});
 
 async function main() {
   const health = await api('/api/health', { auth: false });
@@ -128,11 +170,29 @@ async function main() {
   });
   check('A27 confirmación ajena/inválida rechazada', wrongConfirmation.body?.ok === false, '');
 
+  const invalidSession = await api('/api/jarvis/tool/desktop.system.status', {
+    method: 'POST', expect: [400], body: { args: {}, session: 'jt_INVALIDA' }, withSession: false,
+  });
+  check('A41 etiqueta de sesión inválida rechazada por el gateway', invalidSession.body?.ok === false, '');
+
   if (desktop.available) {
     const localTool = await api('/api/jarvis/tool/desktop.system.status', {
       method: 'POST', body: { args: {} },
     });
     check('A30 herramienta local real ejecutada', localTool.body?.status === 'completed' && /RAM total:/.test(String(localTool.body?.summary || '')), String(localTool.body?.summary || '').slice(0, 100));
+
+    const tagged = await api('/api/jarvis/tool/desktop.app.open', {
+      method: 'POST', body: { args: { app: 'calculator' } },
+    });
+    check('A41 apertura etiquetada y PID registrado',
+      tagged.body?.status === 'completed' && tagged.body?.data?.sesion === session && Number.isInteger(tagged.body?.data?.pid),
+      String(tagged.body?.summary || ''));
+    const reused = await api('/api/jarvis/tool/desktop.app.open', {
+      method: 'POST', body: { args: { app: 'calculator' } },
+    });
+    check('A41 segunda apertura reutiliza la ventana de la sesión',
+      reused.body?.data?.estado === 'ventana reutilizada' && reused.body?.data?.pid === tagged.body?.data?.pid,
+      String(reused.body?.summary || ''));
   } else {
     const offlineTool = await api('/api/jarvis/tool/desktop.system.status', {
       method: 'POST', expect: [503], body: { args: {} },
@@ -172,17 +232,20 @@ async function main() {
   check('A25 historial persistido', Array.isArray(history.body?.turns) && history.body.turns.length > 0, `${history.body?.turns?.length || 0} turnos`);
   const audit = await api('/api/jarvis/audit?limit=10');
   check('A37 auditoría persistida', Array.isArray(audit.body?.events) && audit.body.events.length > 0, `${audit.body?.events?.length || 0} eventos`);
+}
 
+try {
+  await main();
+} catch (error) {
+  console.error('Error de integración:', error.message);
+  process.exitCode = 1;
+} finally {
+  await cleanup();
   const failed = results.filter((r) => !r.ok);
-  console.log(`\nResumen: ${results.length - failed.length}/${results.length} comprobaciones correctas; ${skipped.length} omitidas con motivo explícito.`);
+  console.log(`\nResumen final: ${results.length - failed.length}/${results.length} comprobaciones correctas; ${skipped.length} omitidas. Sesión: ${session}`);
   if (skipped.length) console.log('Omitidas:', skipped.map((r) => `${r.id} (${r.reason})`).join('; '));
   if (failed.length) {
     console.error('Fallos:', failed.map((r) => r.id).join(', '));
     process.exitCode = 1;
   }
 }
-
-main().catch((error) => {
-  console.error('Error de integración:', error.message);
-  process.exitCode = 1;
-});

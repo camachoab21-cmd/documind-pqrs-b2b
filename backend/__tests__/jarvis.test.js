@@ -2,10 +2,13 @@ import { jest } from '@jest/globals';
 import db from '../config/db.js';
 import { consultarRAG } from '../controllers/chat.controller.js';
 import { TOOL_REGISTRY, plan } from '../jarvis/tools.js';
-import { ALLOWED_APP_KEYS, capabilityAnswer } from '../jarvis/capabilities.js';
+import { ALLOWED_APP_KEYS, capabilityAnswer, toolManifest } from '../jarvis/capabilities.js';
 import { validateModelSteps } from '../jarvis/router.js';
+import { sessionTag } from '../jarvis/session.js';
 import { JarvisError, inputText, positiveId } from '../jarvis/policy.js';
-import { issueConfirmation, consumeConfirmation, stopUser, resumeUser, runJarvis } from '../jarvis/orchestrator.js';
+import {
+  executeDirectTool, issueConfirmation, consumeConfirmation, stopUser, resumeUser, runJarvis,
+} from '../jarvis/orchestrator.js';
 import { fetchPublicText, isPublicIp, readableText } from '../jarvis/web.js';
 
 function response() {
@@ -105,6 +108,30 @@ describe('JARVIS - validación de entradas y políticas', () => {
     await expect(runJarvis({ user: { id: 99, rol: 'ADMIN' }, body: { text: 'hola' }, preferences: { mode: 'supervised', provider: 'local' } }))
       .rejects.toMatchObject({ status: 423 });
     expect(resumeUser(99).active).toBe(false);
+  });
+
+  test('la etiqueta de sesión es cerrada y no se expone al modelo', () => {
+    expect(sessionTag('jt_ab12cd34')).toBe('jt_ab12cd34');
+    expect(sessionTag(undefined)).toBeNull();
+    expect(() => sessionTag('jt_ABCDEF12')).toThrow(JarvisError);
+    expect(() => sessionTag('../etc/passwd')).toThrow(JarvisError);
+    const manifest = toolManifest(TOOL_REGISTRY, { desktopAvailable: true });
+    expect(manifest.every((item) => !item.parameters.includes('session'))).toBe(true);
+    expect(validateModelSteps({
+      steps: [{ id: 'desktop.app.open', args: { app: 'calculator', session: 'jt_ab12cd34' } }],
+    }, TOOL_REGISTRY)).toEqual([{ id: 'desktop.app.open', args: { app: 'calculator' } }]);
+  });
+});
+
+describe('JARVIS - sesiones de prueba con recursos verificables', () => {
+  const user = { id: 98, rol: 'ADMIN' };
+  const preferences = { mode: 'supervised', provider: 'local' };
+
+  test('rechaza una etiqueta inválida antes de ejecutar cualquier herramienta', async () => {
+    await expect(runJarvis({ user, body: { text: 'hola' }, preferences, session: 'mala' }))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(executeDirectTool({ user, tool: 'desktop.system.status', args: {}, preferences, session: 'mala' }))
+      .rejects.toMatchObject({ status: 400 });
   });
 });
 

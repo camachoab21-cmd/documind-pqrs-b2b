@@ -169,8 +169,13 @@ def cleanup_session(tag: str):
             windows_tools.close_window((handle, item["app"], item["pid"]),
                                        identity=item["identity"], created_after=record["created"])
             summary["ventanas"] += 1
+            # La ventana puede dejar de enumerarse antes del cierre. Se libera
+            # además el PID registrado, con identidad y antigüedad verificadas.
+            if item.get("identity") and windows_tools.process_identity(item["pid"]):
+                windows_tools.release_process(item["app"], item["pid"], item["identity"],
+                                              record["created"])
         except (ValueError, PermissionError, OSError) as error:
-            summary["errores"].append(f"ventana {handle}: {type(error).__name__}")
+            summary["errores"].append(f"ventana {handle}: {type(error).__name__}: {error}")
     for path in list(record["files"]):
         try:
             ensure_allowed(Path(path))
@@ -263,10 +268,17 @@ def tool_app_open(args, session=None):
         with SESSIONS_LOCK:
             if entry:
                 handle, name, pid = entry
-                record["windows"][handle] = {
-                    "app": name, "pid": pid, "handle": handle,
-                    "identity": windows_tools.process_identity(pid), "opened": time.time(),
-                }
+                identity = windows_tools.process_identity(pid)
+                # Las apps UWP de instancia única pueden mostrar una ventana
+                # nueva de un proceso que ya existía. Ese proceso NO es propiedad
+                # de la prueba: se observa, pero nunca se cierra ni se registra.
+                if windows_tools.process_created_after(identity, record["created"]):
+                    record["windows"][handle] = {
+                        "app": name, "pid": pid, "handle": handle,
+                        "identity": identity, "opened": time.time(),
+                    }
+                else:
+                    result["preexistente"] = True
             if result.get("pid_lanzador"):
                 record["metadata"].append({"app": app, "pid_lanzador": result["pid_lanzador"],
                                            "nota": "lanzador UWP; nunca se termina"})

@@ -26,6 +26,10 @@ El historial, los documentos, las páginas web y los resultados de herramientas 
 - El navegador usa un perfil aislado, sin sesiones personales; bloquea destinos internos/loopback mediante validación SSRF y no elude CAPTCHA ni autenticación.
 - El agente local solo escucha en `127.0.0.1`, permite una lista cerrada de aplicaciones y directorios, rechaza traversal de rutas y verifica el contenido tras escribir texto. No expone ejecución de comandos arbitrarios ni acceso a Internet.
 - Abrir la Cámara de Windows solo inicia la aplicación y se reporta como ventana abierta sin verificar sensor. Las peticiones de grabar, tomar fotografías, escuchar el micrófono o transmitir imágenes se desvían a `capabilities.describe` y se rechazan: no están implementadas ni autorizadas.
+- La limpieza automatizada usa una etiqueta cerrada `jt_[0-9a-f]{8,32}` que viaja como campo superior, validada por `backend/jarvis/session.js` y por el agente. No se acepta dentro de `args`, no figura en el manifiesto que ve el modelo y `session.cleanup` no se ofrece como herramienta ni aparece en `/health`.
+- El agente registra únicamente los recursos que él abre bajo esa etiqueta: HWND, PID, ruta y FILETIME de creación del proceso, perfiles temporales de navegador y documentos `jarvis-*` creados por las pruebas. Antes de cerrar revalida la identidad y que el proceso sea posterior al inicio de la sesión; nunca actúa sobre PID deducidos del lenguaje natural ni sobre ventanas sin etiqueta.
+- La terminación forzada se limita a `camera`, `calculator`, `notepad`, `edge`, `chrome` y `firefox`, y nunca a `explorer.exe`, servicios ni al lanzador UWP. Una app UWP de instancia única que reutilice un proceso preexistente se observa, pero no se registra como propiedad ni se cierra.
+- `runJarvis()` limpia toda ejecución etiquetada al finalizar; `executeDirectTool()` limpia solo en fallo o aborto para permitir varias llamadas con la misma sesión; los scripts limpian en `finally` y ante señales. El agente añade un respaldo por TTL (`JARVIS_SESSION_TTL_SECONDS`, 30–3600 s) y limpieza en `atexit`. Las aperturas pedidas por una persona sin etiqueta no se cierran.
 
 ## 4. Secreto y configuración
 
@@ -44,11 +48,13 @@ El historial, los documentos, las páginas web y los resultados de herramientas 
 | Gemini | Opcional, nube. | Requiere `GEMINI_API_KEY` y consentimiento explícito; sin clave no hay inferencia real. |
 | Voz | Web Speech API del navegador. | Requiere micrófono y permiso; depende del navegador y puede usar servicios externos. No certificada en todos los navegadores. |
 
-## 6.Verificación de seguridad
+## 6. Verificación de seguridad
 
-- Suite aislada: 9 suites / 155 pruebas con PostgreSQL inaccesible y sin claves externas, incluidas pruebas de autenticación que fallan cerrado.
-- Integración real: 56/56 comprobaciones, incluidos rechazos 401, 400 y 503 (Gemini sin consentimiento/clave), 409 (confirmación ajena) y 423 (parada de emergencia).
-- Agente local: 27/27 comprobaciones reales, incluido traversal rechazado y health sin token 401 / con token 200.
+- Suite aislada: 9 suites / 157 pruebas Jest con `JWT_SECRET` común y PostgreSQL aislado, incluidas regresiones de etiqueta de sesión y manifiesto sin `session`.
+- Integración real: 64/64 comprobaciones, incluidos rechazos 401, 400 (sesión inválida o anidada en `args`), 503 (Gemini sin consentimiento/clave), 409 (confirmación ajena) y 423 (parada de emergencia).
+- Agente local: 36/36 comprobaciones reales, incluidos traversal rechazado, health sin token 401 / con token 200 y cierre verificado por HWND + PID + ruta + FILETIME (A41).
+- UI/E2E real: 49/49 comprobaciones en Edge con perfil temporal, etiqueta `jt_…` inyectada en XHR y `fetch`, temas y viewports verificados, cierre de páginas/contextos/navegador en `finally`.
 - Browser Use: URLs internas y loopback bloqueadas.
+- Limpieza final del entorno de pruebas: 0 ventanas de navegador de prueba, 0 perfiles `jarvis-*`, 0 archivos temporales y solo los servicios necesarios (5000 y 8765) en escucha. Las ventanas de ChatGPT, ATENA/Brave y el terminal abiertas manualmente no se cerraron.
 
 No se ha realizado una auditoría externa de penetración; estos resultados son verificaciones internas reproducibles, no una certificación.

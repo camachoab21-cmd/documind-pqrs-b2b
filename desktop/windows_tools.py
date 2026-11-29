@@ -339,6 +339,16 @@ def process_identity(pid):
         close(handle)
 
 
+def epoch_to_filetime(seconds):
+    """Convierte epoch Unix (segundos) a FILETIME de Windows para comparar creación."""
+    return int(seconds * 10_000_000) + 116444736000000000
+
+
+def process_created_after(identity, epoch_seconds):
+    """True solo si el proceso se creó después del inicio de la sesión de prueba."""
+    return bool(identity) and identity.get("creado", 0) >= epoch_to_filetime(epoch_seconds)
+
+
 def process_matches_app(app, identity):
     """Comprueba que el ejecutable pertenece a una app del catálogo cerrado."""
     catalog, program_files = app_catalog()
@@ -366,7 +376,7 @@ def verify_test_process(app, pid, identity, created_after=0):
     current = process_identity(pid)
     if not current or current != identity:
         raise PermissionError("La identidad del proceso registrado ya no coincide.")
-    if created_after and current["creado"] < created_after:
+    if created_after and not process_created_after(current, created_after):
         raise PermissionError("El proceso es anterior a la sesión de prueba.")
     if not process_matches_app(app, current):
         raise PermissionError("El proceso no pertenece a una aplicación autorizada.")
@@ -378,14 +388,26 @@ def terminate_test_process(app, pid, identity, created_after=0):
     verify_test_process(app, pid, identity, created_after)
     if app not in TERMINATABLE_APPS:
         raise PermissionError("Esta aplicación solo se cierra mediante su ventana.")
-    result = subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW, timeout=15)
-    if result.returncode != 0 and process_identity(pid):
-        raise OSError("Windows rechazó la terminación del proceso de prueba.")
+    # Un cierre graceful puede dejar el proceso en estado de salida. Se reintenta
+    # siempre verificando de nuevo la identidad; nunca se actúa solo por PID.
+    for _ in range(3):
+        if process_identity(pid) is None:
+            return {"app": app, "pid": pid, "estado": "terminado"}
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW, timeout=15)
+        time.sleep(0.3)
     if process_identity(pid):
         raise OSError("El proceso de prueba sigue activo tras la terminación.")
     return {"app": app, "pid": pid, "estado": "terminado"}
+
+
+def release_process(app, pid, identity, created_after=0):
+    """Libera un PID propiedad de la sesión aunque su ventana ya no esté visible."""
+    if app not in TERMINATABLE_APPS:
+        return {"app": app, "pid": pid, "estado": "sin terminación permitida"}
+    verify_test_process(app, pid, identity, created_after)
+    return terminate_test_process(app, pid, identity, created_after)
 
 
 def window_alive(entry):

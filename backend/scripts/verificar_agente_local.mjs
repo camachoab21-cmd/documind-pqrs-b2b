@@ -4,9 +4,11 @@
  *
  *   node scripts/verificar_agente_local.mjs
  *
- * Solo utiliza herramientas registradas, directorios temporales autorizados y
- * la Calculadora de Windows. No ejecuta comandos arbitrarios ni cierra procesos.
+ * Solo utiliza herramientas registradas y directorios temporales autorizados.
+ * Cada ventana, PID y archivo se registra en el agente bajo una etiqueta jt_...
+ * y se libera en `finally`, incluso ante errores, señales o timeouts.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,25 +20,30 @@ if (!password) {
   console.error('Defina JARVIS_TEST_PASSWORD antes de ejecutar la verificación.');
   process.exit(1);
 }
+const session = `jt_${crypto.randomBytes(8).toString('hex')}`;
 const testDir = path.join(os.tmpdir(), 'opencode', 'jarvis-files');
-const testFile = process.env.JARVIS_TEST_FILE || path.join(testDir, 'jarvis-agente.txt');
+const testFile = process.env.JARVIS_TEST_FILE || path.join(testDir, `jarvis-agente-${session}.txt`);
 
 const results = [];
 let token = '';
+let cleaned = false;
 
 function check(id, ok, detail = '') {
   results.push({ id, ok });
   console.log(`${ok ? 'PASS' : 'FAIL'} ${id}${detail ? ` :: ${detail}` : ''}`);
 }
 
-async function api(urlPath, { method = 'GET', body, expect = [200] } = {}) {
+async function api(urlPath, { method = 'GET', body, expect = [200], withSession = true } = {}) {
+  const payload = withSession && body && typeof body === 'object' && urlPath.startsWith('/api/jarvis/')
+    ? { ...body, session }
+    : body;
   const response = await fetch(base + urlPath, {
     method,
     headers: {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: payload === undefined ? undefined : JSON.stringify(payload),
   });
   const text = await response.text();
   let json;
@@ -55,16 +62,62 @@ async function confirmedTool(tool, args) {
   });
 }
 
+async function cleanup() {
+  if (cleaned) return;
+  cleaned = true;
+  if (!token) {
+    console.log('SKIP A41 limpieza: no se obtuvo una sesión autenticada.');
+    return;
+  }
+  try {
+    const result = await api('/api/jarvis/session/cleanup', { method: 'POST', body: {} });
+    const info = result.body?.result || {};
+    check('A41 sesión liberada sin ventanas ni procesos huérfanos',
+      info.ventanas_vivas === 0 && Array.isArray(info.procesos_vivos) && info.procesos_vivos.length === 0
+        && info.perfiles_vivos === 0 && Array.isArray(info.errores) && info.errores.length === 0,
+      JSON.stringify(info));
+  } catch (error) {
+    check('A41 sesión liberada sin ventanas ni procesos huérfanos', false, error.message);
+  }
+  if (testFile.startsWith(testDir + path.sep)) {
+    check('A41 archivo temporal de prueba eliminado', !fs.existsSync(testFile), testFile);
+  }
+}
+
+function abort(code) {
+  cleanup().finally(() => process.exit(code));
+}
+
+for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+  process.once(signal, () => abort(code));
+}
+process.once('uncaughtException', (error) => {
+  console.error('Excepción no controlada:', error.message);
+  abort(1);
+});
+process.once('unhandledRejection', (error) => {
+  console.error('Rechazo no controlado:', error?.message || error);
+  abort(1);
+});
+
 async function main() {
   fs.mkdirSync(testDir, { recursive: true });
-  fs.rmSync(testFile, { force: true });
-  const login = await api('/api/auth/login', { method: 'POST', expect: [200], body: { email, password } });
+  const login = await api('/api/auth/login', { method: 'POST', expect: [200], body: { email, password }, withSession: false });
   token = login.body?.token || '';
   check('A02 sesión para agente local', Boolean(token), '');
   if (!token) throw new Error('No se obtuvo token.');
 
   const status = await api('/api/jarvis/status');
   check('A30 agente local conectado y vinculado', status.body?.desktop?.available === true, JSON.stringify(status.body?.desktop || {}));
+
+  const invalid = await api('/api/jarvis/tool/desktop.system.status', {
+    method: 'POST', expect: [400], body: { args: {}, session: 'jt_INVALIDA' }, withSession: false,
+  });
+  check('A41 etiqueta de sesión inválida rechazada', invalid.body?.ok === false, String(invalid.body?.mensaje || '').slice(0, 100));
+  const nested = await api('/api/jarvis/tool/desktop.system.status', {
+    method: 'POST', expect: [400], body: { args: { session } },
+  });
+  check('A41 la etiqueta no se acepta dentro de args', nested.body?.ok === false, String(nested.body?.mensaje || '').slice(0, 100));
 
   const system = await api('/api/jarvis/tool/desktop.system.status', { method: 'POST', body: { args: {} } });
   const summary = String(system.body?.summary || '');
@@ -75,9 +128,9 @@ async function main() {
   check('A14 contenido exacto del archivo', fs.existsSync(testFile) && fs.readFileSync(testFile, 'utf8').includes('JARVIS verificó'), '');
 
   const searched = await api('/api/jarvis/tool/desktop.files.search', {
-    method: 'POST', body: { args: { query: 'jarvis-agente', directory: testDir } },
+    method: 'POST', body: { args: { query: path.basename(testFile).replace(/\.txt$/, ''), directory: testDir } },
   });
-  check('A13 búsqueda real de archivos', String(searched.body?.summary || '').includes('jarvis-agente'), String(searched.body?.summary || '').slice(0, 120));
+  check('A13 búsqueda real de archivos', String(searched.body?.summary || '').includes(path.basename(testFile)), String(searched.body?.summary || '').slice(0, 120));
 
   const read = await api('/api/jarvis/tool/desktop.files.read', { method: 'POST', body: { args: { path: testFile } } });
   check('A13 lectura real del archivo', String(read.body?.summary || '').includes('JARVIS verificó'), '');
@@ -91,7 +144,16 @@ async function main() {
   const opened = await api('/api/jarvis/tool/desktop.app.open', {
     method: 'POST', body: { args: { app: 'calculator' } },
   });
-  check('A11 aplicación autorizada abierta', opened.body?.status === 'completed', String(opened.body?.summary || ''));
+  check('A11 aplicación autorizada abierta y etiquetada',
+    opened.body?.status === 'completed' && opened.body?.data?.sesion === session && Number.isInteger(opened.body?.data?.pid),
+    String(opened.body?.summary || ''));
+
+  const reused = await api('/api/jarvis/tool/desktop.app.open', {
+    method: 'POST', body: { args: { app: 'calculator' } },
+  });
+  check('A41 reutiliza la ventana de su sesión sin abrir otra instancia',
+    reused.body?.data?.estado === 'ventana reutilizada' && reused.body?.data?.pid === opened.body?.data?.pid,
+    String(reused.body?.summary || ''));
 
   const notepad = await api('/api/jarvis/tool/desktop.app.open', {
     method: 'POST', body: { args: { app: 'notepad' } },
@@ -105,16 +167,19 @@ async function main() {
   check('A15 UI Automation observa controles reales', Array.isArray(controls) && controls.length > 0, `${controls?.length || 0} controles`);
   const written = await confirmedTool('desktop.ui.set_text', { app: 'notepad', text: 'JARVIS Computer Use verificado' });
   check('A15 escritura semántica verificada en la interfaz', String(written.body?.summary || '').includes('verificado'), String(written.body?.summary || written.body?.mensaje || '').slice(0, 120));
+}
 
-  const failed = results.filter((r) => !r.ok);
-  console.log(`\nResumen: ${results.length - failed.length}/${results.length} comprobaciones correctas.`);
+try {
+  await main();
+} catch (error) {
+  console.error('Error de verificación del agente:', error.message);
+  process.exitCode = 1;
+} finally {
+  await cleanup();
+  const failed = results.filter((item) => !item.ok);
+  console.log(`\nResumen: ${results.length - failed.length}/${results.length} comprobaciones correctas. Sesión: ${session}`);
   if (failed.length) {
-    console.error('Fallos:', failed.map((r) => r.id).join(', '));
+    console.error('Fallos:', failed.map((item) => item.id).join(', '));
     process.exitCode = 1;
   }
 }
-
-main().catch((error) => {
-  console.error('Error de verificación del agente:', error.message);
-  process.exitCode = 1;
-});

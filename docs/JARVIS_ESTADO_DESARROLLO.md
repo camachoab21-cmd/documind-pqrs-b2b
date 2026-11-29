@@ -5,7 +5,7 @@ Auditoría inicial: 2026-11-28, base `6d415d92a408e944cc75bfb0521e5fca3af2ed26`.
 
 ## 1. Estado actual
 
-JARVIS quedó implementado e integrado en el monolito modular Express/React. La plataforma es funcional y demostrable en el entorno local aislado. No se ha desplegado en producción ni se ha sincronizado con GitHub.
+JARVIS quedó implementado e integrado en el monolito modular Express/React. La plataforma es funcional y demostrable en el entorno local aislado. No se ha desplegado en producción ni se ha sincronizado con GitHub. El entorno de pruebas quedó cerrado: 0 ventanas de navegador de prueba, 0 perfiles `jarvis-*`, 0 archivos temporales, y únicamente los servicios necesarios en escucha (backend `5000` y agente `8765`). Las ventanas abiertas manualmente (ChatGPT, ATENA/Brave, terminal) no se cerraron.
 
 | Componente | Estado | Evidencia |
 |---|---|---|
@@ -15,18 +15,18 @@ JARVIS quedó implementado e integrado en el monolito modular Express/React. La 
 | Memoria PostgreSQL | Implementada | `jarvis_001.sql` + `ensureSchema()` idempotente; preferencias, turnos, auditoría y rutinas persistidas e integradas. |
 | Proveedores | Implementados | Ollama local verificado con `qwen3:4b`; Gemini existente reutilizado, sin clave en este entorno. No hay IA simulada. |
 | Browser Use | Implementado | Edge aislado con `puppeteer-core`; título real de `example.com`, SSRF bloqueado. |
-| Agente Windows | Implementado | Loopback, token, Host/Origin, allowlists, UI Automation y archivos seguros; 27/27 comprobaciones reales. |
-| Interfaz `/jarvis` | Implementada | Ruta lazy, HUD animado, telemetría, línea de tiempo, chat, herramientas, confirmaciones, temas y voz configurable; 47/47 comprobaciones reales. |
+| Agente Windows | Implementado | Loopback, token, Host/Origin, allowlists, UI Automation, archivos seguros y limpieza verificada de recursos propios; 36/36 comprobaciones reales. |
+| Interfaz `/jarvis` | Implementada | Ruta lazy, HUD animado, telemetría, línea de tiempo, chat, herramientas, confirmaciones, temas y voz configurable; 49/49 comprobaciones reales. |
 | Automatizaciones | Implementadas | Rutinas persistidas y ejecución manual verificada; scheduler por intervalos con `America/Bogota`, opcional. |
 | Scripts `01`–`06` | Implementados | Instalar, iniciar, probar, diagnosticar, detener solo PID propios y actualizar sin fusionar ni hacer push. |
 
 ## 2. Resultados de verificación
 
-- **Aislado:** 9 suites / 155 pruebas del backend con PostgreSQL inaccesible y sin claves externas (`--runInBand --silent`).
-- **Integración real:** 56/56 comprobaciones contra backend, PostgreSQL aislado, Ollama y agente local.
-- **Agente local:** 27/27 comprobaciones reales de CPU/RAM/disco/batería, archivos, 9 apps en catálogo / 7 instaladas, cámara, Calculadora y Bloc de notas, y UI Automation (45 controles y escritura verificada).
+- **Aislado:** 9 suites / 157 pruebas Jest del backend con `JWT_SECRET` común y PostgreSQL aislado (`--runInBand --silent`).
+- **Integración real:** 64/64 comprobaciones contra backend, PostgreSQL aislado, Ollama y agente local.
+- **Agente local:** 36/36 comprobaciones reales de CPU/RAM/disco/batería, archivos, 9 apps en catálogo / 7 instaladas, cámara, Calculadora y Bloc de notas, UI Automation (45 controles y escritura verificada) y cierre A41 por HWND + PID + ruta + FILETIME.
 - **Selección por lenguaje natural:** cámara abre la app; grabar/fotografiar se rechaza; la instrucción ambigua sobre recursos del servidor elige telemetría actual; capacidades se describen sin inferencia.
-- **Interfaz real:** 47/47 comprobaciones en 3 temas × 3 resoluciones y un recorrido E2E con lenguaje natural, confirmaciones, botones, parada de emergencia y navegación; sin errores de consola y 0 px de desbordamiento.
+- **Interfaz real:** 49/49 comprobaciones en 3 temas × 3 resoluciones y un recorrido E2E con lenguaje natural, confirmaciones, botones, parada de emergencia y navegación; sin errores de consola y 0 px de desbordamiento. Páginas, contextos y navegador se cierran en `finally` con timeout y fallback de kill.
 - **Compilación:** `npm run build` correcto (1841 módulos, `Jarvis` CSS 5,01 kB / JS 53,03 kB, `index` CSS 73,12 kB / JS 640,55 kB); único aviso de chunk principal mayor a 500 kB.
 - **URL local verificada:** `http://127.0.0.1:5173/jarvis` (backend `5000`, agente `8765`, PostgreSQL aislado `55432`, Ollama `11434`).
 
