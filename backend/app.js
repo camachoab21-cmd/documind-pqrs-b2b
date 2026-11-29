@@ -21,6 +21,7 @@ import pqrsRoutes from './routes/pqrs.routes.js';
 import automationRoutes from './routes/automation.routes.js';
 import webhookRoutes from './routes/webhook.routes.js';
 import visionRoutes from './routes/vision.routes.js';
+import jarvisRoutes from './routes/jarvis.routes.js';
 import {
   warmupGeminiRAG,
   getActiveModel,
@@ -95,6 +96,7 @@ app.use('/api/logs', logsRoutes);
 app.use('/api/pqrs', pqrsRoutes);
 app.use('/api/automation', automationRoutes);
 app.use('/api/vision', visionRoutes);
+app.use('/api/jarvis', jarvisRoutes);
 
 // ─── Emulación Nativa de Webhooks n8n (Ruta A) ──────────────────────────────
 // Reemplaza el 100% de los flujos de n8n en el puerto de Express para compatibilidad total

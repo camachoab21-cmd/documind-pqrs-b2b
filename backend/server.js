@@ -2,6 +2,8 @@ import app from './app.js';
 import db from './config/db.js';
 import { obtenerClaveSecretaJWT } from './middleware/auth.middleware.js';
 import { warmupGeminiRAG } from './services/gemini.service.js';
+import { ensureSchema as ensureJarvisSchema } from './jarvis/store.js';
+import { startRoutineScheduler } from './jarvis/routines.js';
 
 // Verificación de seguridad en el arranque: falla de forma segura si falta JWT_SECRET
 try {
@@ -69,4 +71,15 @@ app.listen(PORT, async () => {
   }
 
   await migrarTablasChatHistorial();
+
+  try {
+    await ensureJarvisSchema();
+    console.log('✅ Tablas de JARVIS verificadas/creadas correctamente.');
+  } catch (err) {
+    console.warn('⚠️ JARVIS no pudo preparar su esquema:', err.message);
+  }
+
+  const stopScheduler = startRoutineScheduler();
+  process.once('SIGTERM', stopScheduler);
+  process.once('SIGINT', stopScheduler);
 });

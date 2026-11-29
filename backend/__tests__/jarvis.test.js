@@ -1,0 +1,122 @@
+import { jest } from '@jest/globals';
+import db from '../config/db.js';
+import { consultarRAG } from '../controllers/chat.controller.js';
+import { TOOL_REGISTRY, plan } from '../jarvis/tools.js';
+import { JarvisError, inputText, positiveId } from '../jarvis/policy.js';
+import { issueConfirmation, consumeConfirmation, stopUser, resumeUser, runJarvis } from '../jarvis/orchestrator.js';
+import { fetchPublicText, isPublicIp, readableText } from '../jarvis/web.js';
+
+function response() {
+  return {
+    statusCode: 200,
+    body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; },
+  };
+}
+
+describe('JARVIS - planificación determinista y registro de herramientas', () => {
+  test('abre únicamente aplicaciones de la lista permitida', () => {
+    expect(plan('JARVIS, abre la calculadora')).toEqual([{ id: 'desktop.app.open', args: { app: 'calculator' } }]);
+    expect(plan('abre visual studio code')).toEqual([{ id: 'desktop.app.open', args: { app: 'vscode' } }]);
+    expect(plan('abre una aplicación desconocida')).not.toContainEqual(expect.objectContaining({ id: 'desktop.app.open' }));
+  });
+
+  test('clasifica consultas de recursos, PQRS y documentos sin comandos arbitrarios', () => {
+    expect(plan('dime cuánta RAM está usando mi computador').map((step) => step.id)).toContain('desktop.system.status');
+    expect(plan('consulta las PQRS críticas próximas a vencer').map((step) => step.id)).toContain('pqrs.list');
+    expect(plan('busca documentos de mi departamento').map((step) => step.id)).toContain('docs.search');
+  });
+
+  test('solo agrega búsqueda externa cuando se solicita explícitamente', () => {
+    expect(plan('consulta PQRS', { publicQuery: false }).map((step) => step.id)).not.toContain('web.search');
+    expect(plan('busca en internet', { publicQuery: true }).map((step) => step.id)).toContain('web.search');
+  });
+
+  test('valida URL pública antes de navegar y evita rutas internas arbitrarias', () => {
+    const steps = plan('abre https://example.com y resume');
+    expect(steps).toContainEqual({ id: 'browser.open', args: { url: 'https://example.com' } });
+    expect(plan('abre /etc/passwd')).toEqual([{ id: 'chat', args: { text: 'abre /etc/passwd' } }]);
+  });
+
+  test('el registro exige confirmación para acciones externas y de escritura', () => {
+    expect(TOOL_REGISTRY['web.search'].confirmation).toBe(true);
+    expect(TOOL_REGISTRY['desktop.files.create'].confirmation).toBe(true);
+    expect(TOOL_REGISTRY['desktop.ui.set_text'].confirmation).toBe(true);
+    expect(TOOL_REGISTRY['desktop.system.status'].risk).toBe('read');
+  });
+});
+
+describe('JARVIS - validación de entradas y políticas', () => {
+  test('rechaza texto vacío, excesivo e identificadores inválidos', () => {
+    expect(() => inputText('')).toThrow(JarvisError);
+    expect(() => inputText('x'.repeat(2001))).toThrow(JarvisError);
+    expect(positiveId('12')).toBe(12);
+    expect(() => positiveId('0')).toThrow(JarvisError);
+    expect(() => positiveId('1; DROP TABLE usuarios')).toThrow(JarvisError);
+  });
+
+  test('bloquea loopback, redes privadas y metadatos en la validación SSRF', async () => {
+    expect(isPublicIp('127.0.0.1')).toBe(false);
+    expect(isPublicIp('10.0.0.5')).toBe(false);
+    expect(isPublicIp('192.168.1.2')).toBe(false);
+    expect(isPublicIp('169.254.169.254')).toBe(false);
+    expect(isPublicIp('::1')).toBe(false);
+    expect(isPublicIp('8.8.8.8')).toBe(true);
+    await expect(fetchPublicText('http://127.0.0.1/')).rejects.toThrow('no es público');
+    await expect(fetchPublicText('http://169.254.169.254/latest/meta-data')).rejects.toThrow('no es público');
+  });
+
+  test('elimina scripts y etiquetas del contenido recuperado', () => {
+    expect(readableText('<script>alert(1)</script><p>Hola <b>mundo</b></p>')).toBe('Hola mundo');
+  });
+
+  test('la confirmación está vinculada a usuario, herramienta y argumentos', () => {
+    const args = { text: 'consulta pública' };
+    const confirmation = issueConfirmation(7, 'web.search', args, 'Buscar en Internet');
+    expect(() => consumeConfirmation(8, confirmation.id, 'web.search', args)).toThrow('no pertenece');
+    expect(() => consumeConfirmation(7, confirmation.id, 'web.search', { text: 'otra consulta' })).toThrow('no corresponde');
+    expect(consumeConfirmation(7, confirmation.id, 'web.search', args)).toBe(true);
+    expect(() => consumeConfirmation(7, confirmation.id, 'web.search', args)).toThrow('no existe');
+  });
+
+  test('la parada de emergencia impide nuevas ejecuciones y se puede restablecer', async () => {
+    stopUser(99);
+    await expect(runJarvis({ user: { id: 99, rol: 'ADMIN' }, body: { text: 'hola' }, preferences: { mode: 'supervised', provider: 'local' } }))
+      .rejects.toMatchObject({ status: 423 });
+    expect(resumeUser(99).active).toBe(false);
+  });
+});
+
+describe('Aislamiento de conversaciones RAG por thread_id', () => {
+  let query;
+  beforeEach(() => { query = jest.spyOn(db, 'query'); });
+  afterEach(() => query.mockRestore());
+
+  test('rechaza escribir o leer un hilo de otro usuario antes de tocar el modelo', async () => {
+    query.mockResolvedValue([{ usuario_id: 1 }]);
+    const req = { user: { id: 2, rol: 'AGENTE' }, body: { query: 'hola', thread_id: '9' } };
+    const res = response();
+    await consultarRAG(req, res);
+    expect(res.statusCode).toBe(403);
+    expect(res.body.mensaje).toMatch(/permisos/i);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(String(query.mock.calls[0][0])).toMatch(/chat_threads/i);
+  });
+
+  test('rechaza identificadores de hilo no numéricos', async () => {
+    const req = { user: { id: 2, rol: 'AGENTE' }, body: { query: 'hola', thread_id: '../9' } };
+    const res = response();
+    await consultarRAG(req, res);
+    expect(res.statusCode).toBe(400);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  test('devuelve 404 cuando el hilo no existe', async () => {
+    query.mockResolvedValue([]);
+    const req = { user: { id: 2, rol: 'AGENTE' }, body: { query: 'hola', thread_id: '9' } };
+    const res = response();
+    await consultarRAG(req, res);
+    expect(res.statusCode).toBe(404);
+  });
+});
