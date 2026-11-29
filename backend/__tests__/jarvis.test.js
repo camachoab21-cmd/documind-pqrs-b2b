@@ -2,6 +2,8 @@ import { jest } from '@jest/globals';
 import db from '../config/db.js';
 import { consultarRAG } from '../controllers/chat.controller.js';
 import { TOOL_REGISTRY, plan } from '../jarvis/tools.js';
+import { ALLOWED_APP_KEYS, capabilityAnswer } from '../jarvis/capabilities.js';
+import { validateModelSteps } from '../jarvis/router.js';
 import { JarvisError, inputText, positiveId } from '../jarvis/policy.js';
 import { issueConfirmation, consumeConfirmation, stopUser, resumeUser, runJarvis } from '../jarvis/orchestrator.js';
 import { fetchPublicText, isPublicIp, readableText } from '../jarvis/web.js';
@@ -44,6 +46,24 @@ describe('JARVIS - planificación determinista y registro de herramientas', () =
     expect(TOOL_REGISTRY['desktop.files.create'].confirmation).toBe(true);
     expect(TOOL_REGISTRY['desktop.ui.set_text'].confirmation).toBe(true);
     expect(TOOL_REGISTRY['desktop.system.status'].risk).toBe('read');
+  });
+
+  test('interpreta lenguaje natural para abrir apps y distingue dispositivos sensibles', () => {
+    expect(plan('abre la cámara')).toEqual([{ id: 'desktop.app.open', args: { app: 'camera' } }]);
+    expect(plan('necesito abrir el bloc de notas')).toEqual([{ id: 'desktop.app.open', args: { app: 'notepad' } }]);
+    expect(plan('ir al dashboard').map((step) => step.id)).toContain('navigate');
+    expect(plan('graba con la cámara').map((step) => step.id)).toEqual(['capabilities.describe']);
+    expect(plan('toma una foto').map((step) => step.id)).toEqual(['capabilities.describe']);
+    expect(capabilityAnswer('graba con la cámara')).toMatch(/no puedo activar el sensor/i);
+    expect(capabilityAnswer('¿qué puedes hacer?')).toMatch(/Cámara de Windows/);
+  });
+
+  test('rechaza planes propuestos por el modelo con herramientas o apps no registradas', () => {
+    const valid = validateModelSteps({ steps: [{ id: 'desktop.app.open', args: { app: 'cámara' } }] }, TOOL_REGISTRY);
+    expect(valid).toEqual([{ id: 'desktop.app.open', args: { app: 'camera' } }]);
+    expect(validateModelSteps({ steps: [{ id: 'borrar_todo', args: {} }] }, TOOL_REGISTRY)).toBeNull();
+    expect(validateModelSteps({ steps: [{ id: 'desktop.ui.set_text', args: { app: 'explorer', text: 'x' } }] }, TOOL_REGISTRY)).toBeNull();
+    expect(ALLOWED_APP_KEYS).toContain('camera');
   });
 });
 
