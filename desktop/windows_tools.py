@@ -95,28 +95,125 @@ def service_status():
         close(manager)
 
 
-def app_paths():
+UWP_PACKAGES = {
+    "camera": "microsoft.windowscamera_8wekyb3d8bbwe",
+    "calculator": "microsoft.windowscalculator_8wekyb3d8bbwe",
+    "notepad": "microsoft.windowsnotepad_8wekyb3d8bbwe",
+    "settings": "windows.immersivecontrolpanel_cw5n1h2txyewy",
+}
+
+
+def _first_existing(candidates):
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
+
+
+def _extra_apps(program_files):
+    """Aplicaciones adicionales autorizadas por el operador, nunca por el modelo."""
+    catalog = {}
+    raw = os.environ.get("JARVIS_APP_OVERRIDES", "").strip()
+    if not raw:
+        return catalog
+    roots = [program_files, Path(os.environ.get("ProgramFiles(x86)") or program_files), windows_dir()]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        roots.append(Path(local))
+    for entry in raw.split(";"):
+        if "=" not in entry:
+            continue
+        key, value = entry.split("=", 1)
+        key, value = key.strip().lower(), value.strip().strip('"')
+        if not re.fullmatch(r"[a-z0-9_]{2,24}", key) or not value:
+            continue
+        try:
+            path = Path(value).resolve(strict=False)
+        except OSError:
+            continue
+        if not any(path.is_relative_to(root.resolve(strict=False)) for root in roots):
+            continue
+        if path.suffix.lower() not in {".exe", ".com"}:
+            continue
+        catalog[key] = {"label": key, "kind": "exe", "target": str(path), "args": []}
+    return catalog
+
+
+def app_catalog():
     root = windows_dir()
-    # ProgramFiles puede estar redirigido. Las rutas son seleccionadas localmente,
-    # nunca por documentos, solicitudes JSON o respuestas de modelos.
     import winreg
     with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion") as key:
         program_files = Path(winreg.QueryValueEx(key, "ProgramFilesDir")[0])
     program_files_x86 = Path(os.environ.get("ProgramFiles(x86)") or program_files)
-    vscode_candidates = [
-        program_files / "Microsoft VS Code" / "Code.exe",
-        program_files_x86 / "Microsoft VS Code" / "Code.exe",
-        Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Microsoft VS Code" / "Code.exe",
-    ]
-    edge_candidates = [
-        program_files_x86 / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-        program_files / "Microsoft" / "Edge" / "Application" / "msedge.exe",
-    ]
-    return {"calculator": root / "System32" / "calc.exe",
-            "notepad": root / "System32" / "notepad.exe",
-            "explorer": root / "explorer.exe",
-            "vscode": next((path for path in vscode_candidates if path.is_file()), vscode_candidates[0]),
-            "edge": next((path for path in edge_candidates if path.is_file()), edge_candidates[0])}, program_files
+    catalog = {
+        "camera": {"label": "Cámara de Windows", "kind": "uwp",
+                   "target": UWP_PACKAGES["camera"] + "!App", "args": []},
+        "calculator": {"label": "Calculadora", "kind": "uwp",
+                       "target": UWP_PACKAGES["calculator"] + "!App", "args": []},
+        # Se usa el ejecutable clásico: expone una ventana Win32 detectable por
+        # UI Automation, a diferencia del contenedor ApplicationFrameHost.
+        "notepad": {"label": "Bloc de notas", "kind": "exe",
+                    "target": str(root / "System32" / "notepad.exe"), "args": []},
+        "explorer": {"label": "Explorador de archivos", "kind": "exe",
+                     "target": str(root / "explorer.exe"), "args": []},
+        "edge": {"label": "Microsoft Edge", "kind": "exe",
+                 "target": str(_first_existing([
+                     program_files_x86 / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+                     program_files / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+                 ])), "args": ["--inprivate", "--no-first-run", "--disable-extensions"]},
+        "chrome": {"label": "Google Chrome", "kind": "exe",
+                   "target": str(_first_existing([
+                       program_files / "Google" / "Chrome" / "Application" / "chrome.exe",
+                       program_files_x86 / "Google" / "Chrome" / "Application" / "chrome.exe",
+                   ])), "args": ["--incognito", "--no-first-run", "--disable-extensions"]},
+        "firefox": {"label": "Mozilla Firefox", "kind": "exe",
+                    "target": str(_first_existing([
+                        program_files / "Mozilla Firefox" / "firefox.exe",
+                        program_files_x86 / "Mozilla Firefox" / "firefox.exe",
+                    ])), "args": ["--private-window"]},
+        "vscode": {"label": "Visual Studio Code", "kind": "exe",
+                   "target": str(_first_existing([
+                       program_files / "Microsoft VS Code" / "Code.exe",
+                       program_files_x86 / "Microsoft VS Code" / "Code.exe",
+                       Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Microsoft VS Code" / "Code.exe",
+                   ])), "args": ["--new-window", "--disable-extensions"]},
+        "settings": {"label": "Configuración de Windows", "kind": "uwp",
+                     "target": UWP_PACKAGES["settings"] + "!App", "args": []},
+    }
+    catalog.update(_extra_apps(program_files))
+    return catalog, program_files
+
+
+def app_paths():
+    catalog, program_files = app_catalog()
+    paths = {key: Path(value["target"]) for key, value in catalog.items() if value["kind"] == "exe"}
+    return paths, program_files
+
+
+def app_installed(spec):
+    if spec["kind"] == "uwp":
+        # WindowsApps tiene ACL restringida: el registro de paquetes del usuario
+        # es una fuente de verdad legible y no depende de elevación.
+        # El nombre de familia incluye el publicador al final; el prefijo estable
+        # en el registro es solo el nombre del paquete.
+        package = spec["target"].split("!")[0].split("_")[0].lower()
+        import winreg
+        locations = [
+            (winreg.HKEY_CURRENT_USER,
+             r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"),
+            (winreg.HKEY_LOCAL_MACHINE,
+             r"SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications"),
+        ]
+        for root, path in locations:
+            try:
+                with winreg.OpenKey(root, path) as key:
+                    for index in range(winreg.QueryInfoKey(key)[0]):
+                        if winreg.EnumKey(key, index).lower().startswith(package + "_"):
+                            return True
+            except OSError:
+                continue
+        return False
+    return Path(spec["target"]).is_file()
 
 
 def windows():
@@ -128,8 +225,14 @@ def windows():
     callback = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
     process_id = fn(user, "GetWindowThreadProcessId", w.DWORD, w.HWND, ctypes.POINTER(w.DWORD))
     visible = fn(user, "IsWindowVisible", w.BOOL, w.HWND)
-    paths, program_files = app_paths()
-    known = {path: app for app, path in paths.items()}
+    catalog, program_files = app_catalog()
+    known = {}
+    for app, spec in catalog.items():
+        if spec["kind"] == "exe":
+            try:
+                known[Path(spec["target"]).resolve()] = app
+            except OSError:
+                continue
     apps_path = program_files / "WindowsApps"
     result = {}
 
@@ -153,11 +256,9 @@ def windows():
         if not parts:
             return None
         package = parts[0].lower()
-        executable = parts[-1].lower()
-        if package.startswith("microsoft.windowscalculator_") and executable in {"calculatorapp.exe", "calculator.exe"}:
-            return "calculator"
-        if package.startswith("microsoft.windowsnotepad_") and executable == "notepad.exe":
-            return "notepad"
+        for app, uwp_package in UWP_PACKAGES.items():
+            if package.startswith(uwp_package.split("_")[0] + "_"):
+                return app
         return None
 
     @callback
@@ -196,23 +297,26 @@ def windows():
 
 
 def launch(app):
-    paths, _ = app_paths()
-    exe = paths[app]
-    if not exe.is_file():
+    catalog, _ = app_catalog()
+    spec = catalog.get(app)
+    if not spec:
+        raise PermissionError("Aplicación no autorizada.")
+    if not app_installed(spec):
         raise ValueError("La aplicación no está instalada en la ruta permitida.")
-    # Ningún argumento procede de la solicitud. Para Edge se usa una carpeta
-    # exclusiva seleccionada por la CLI; nunca se abre un perfil del usuario.
-    if app == "edge":
+    # Ningún argumento procede de la solicitud. Los navegadores usan sesiones
+    # aisladas; nunca se abre un perfil personal del usuario.
+    args = list(spec["args"])
+    if app in {"edge", "chrome"}:
         import tempfile
-        profile = tempfile.mkdtemp(prefix="jarvis-edge-")
-        args = ["--inprivate", "--no-first-run", "--disable-extensions",
-                "--user-data-dir=" + profile, "about:blank"]
+        args.append("--user-data-dir=" + tempfile.mkdtemp(prefix="jarvis-browser-"))
+    if spec["kind"] == "uwp":
+        command = [str(windows_dir() / "explorer.exe"), "shell:AppsFolder\\" + spec["target"]]
     else:
-        args = {"vscode":["--new-window", "--disable-extensions"]}.get(app, [])
+        command = [spec["target"], *args]
     before = windows()
-    process = subprocess.Popen([str(exe), *args], cwd=str(windows_dir()), shell=False,
+    process = subprocess.Popen(command, cwd=str(windows_dir()), shell=False,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    for _ in range(20):
+    for _ in range(25):
         for handle, (name, pid) in windows().items():
             if name == app and before.get(handle) != (name, pid):
                 return {"app": app, "estado": "ventana nueva visible", "pid": pid}, (handle, name, pid)

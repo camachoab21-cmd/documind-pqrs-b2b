@@ -24,7 +24,7 @@ VERSION = "1.0.0"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("JARVIS_DESKTOP_PORT", "8765"))
 MAX_BODY = 64 * 1024
-ALLOWED_APPS = {"calculator", "notepad", "explorer", "vscode", "edge"}
+ALLOWED_APPS = set(windows_tools.app_catalog()[0])
 ALLOWED_ORIGINS = {
     "http://localhost:5173", "http://127.0.0.1:5173",
     "http://localhost:3000", "http://127.0.0.1:3000",
@@ -107,11 +107,18 @@ def tool_system_status(args):
     return windows_tools.system_status()
 
 
+def app_metadata():
+    catalog, _ = windows_tools.app_catalog()
+    return [{"key": key, "label": spec["label"], "installed": windows_tools.app_installed(spec)}
+            for key, spec in catalog.items()]
+
+
 def tool_app_list(args):
     grouped = {}
     for handle, (app, pid) in windows_tools.windows().items():
         grouped.setdefault(app, []).append({"handle": handle, "pid": pid})
-    return {"apps": [{"app": app, "ventanas": len(items), "pids": sorted({x['pid'] for x in items})} for app, items in grouped.items()]}
+    return {"apps": [{"app": app, "ventanas": len(items), "pids": sorted({x['pid'] for x in items})} for app, items in grouped.items()],
+            "catalog": app_metadata()}
 
 
 def tool_app_open(args):
@@ -372,7 +379,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         if urlparse(self.path).path == "/health":
-            return self._send(200, {"ok": True, "version": VERSION, "apps": sorted(ALLOWED_APPS), "tools": sorted(TOOLS)})
+            return self._send(200, {"ok": True, "version": VERSION, "apps": sorted(ALLOWED_APPS),
+                                    "appCatalog": app_metadata(), "tools": sorted(TOOLS)})
         return self._send(404, {"ok": False, "error": "Ruta no encontrada."})
 
     def do_POST(self):
