@@ -67,7 +67,7 @@ Para la verificación se iniciaron instancias paralelas propias: backend en `500
 
 Las comprobaciones de lenguaje natural se repitieron con un script temporal no versionado contra `/api/jarvis/run` y un JWT real; no forman parte de la suite reproducible del repositorio. La verificación final de inferencia real devolvió `provider=ollama`, `model=qwen3:4b` en ~17,5 s y limpió la sesión `jt_` posteriormente.
 
-`LeerPids()` y `GuardarPids()` corrigen el registro anidado `{value, Count}` que impedía a `Diagnosticar`/`Detener` ver backend, frontend y Ollama. El archivo regenerado en `%TEMP%\documind-jarvis\pids.json` contiene cuatro entradas planas (backend, frontend, agente-local y ollama) y no se detuvo ningún servicio al verificarlo.
+`LeerPids()` y `GuardarPids()` corrigen el registro anidado `{value, Count}` que impedía a `Diagnosticar`/`Detener` ver backend, frontend y Ollama. El archivo regenerado en `%TEMP%\documind-jarvis\pids.json` contiene entradas planas (backend, frontend, ollama y agente-local; además el proceso padre del agente cuando se detecta). Se verificó el ciclo completo: `Detener` liberó `5000`, `5173`, `8765` y `11434` sin huérfanos ni afectar a PostgreSQL, y `Iniciar` los devolvió con health OK.
 
 ## 3. Matriz de requisitos A01–A40
 

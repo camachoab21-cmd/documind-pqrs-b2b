@@ -62,11 +62,14 @@ function DueñoDelPuerto([int]$puerto) {
 
 function RegistrarSiFalta([string]$nombre, $proc, [string]$comando) {
     if (-not $proc) { return }
+    # Get-CimInstance expone ProcessId; Start-Process -PassThru expone Id.
+    $pidProceso = if ($proc.PSObject.Properties.Name -contains 'ProcessId' -and $proc.ProcessId) { $proc.ProcessId } else { $proc.Id }
+    if (-not $pidProceso -or @($pidProceso).Count -ne 1) { return }
     $registros = @(LeerPids)
-    if ($registros | Where-Object { $_.Pid -eq $proc.ProcessId }) { return }
+    if ($registros | Where-Object { $_.Pid -eq $pidProceso }) { return }
     $registros += [pscustomobject]@{
         Nombre     = $nombre
-        Pid        = $proc.ProcessId
+        Pid        = $pidProceso
         Comando    = $comando
         Registrado = (Get-Date).ToUniversalTime().ToString('o')
         Raiz       = $root
@@ -106,7 +109,7 @@ function GuardarPids($lista) {
     # La comprobación por propiedades evita la enumeración de miembros de un
     # array anidado, que haría pasar objetos sin Pid propio como si fueran válidos.
     $limpia = @($lista | Where-Object {
-        $_ -and $_.PSObject.Properties.Name -contains 'Pid' -and $_.PSObject.Properties.Name -contains 'Nombre'
+        $_ -and (@($_.Pid).Count -eq 1) -and ($_.Pid -is [int] -or $_.Pid -is [long] -or $_.Pid -is [uint32] -or $_.Pid -is [uint64]) -and $_.PSObject.Properties.Name -contains 'Nombre'
     })
     ConvertTo-Json -InputObject $limpia -Depth 4 | Set-Content $pidsFile -Encoding UTF8
 }
@@ -119,6 +122,10 @@ function IniciarTrazado([string]$nombre, [string]$ejecutable, [string[]]$argumen
         $dueno = DueñoDelPuerto $puertos[0]
         if ($dueno -and ($dueno.CommandLine -like "*$root*" -or $dueno.CommandLine -like "*$ejecutable*")) {
             RegistrarSiFalta $nombre $dueno "$ejecutable $($argumentos -join ' ')"
+            $padre = Get-CimInstance Win32_Process -Filter "ProcessId=$($dueno.ParentProcessId)" -ErrorAction SilentlyContinue
+            if ($padre -and @($padre).Count -eq 1 -and $padre.CommandLine -like "*$ejecutable*" -and $padre.CommandLine -like "*$root*") {
+                RegistrarSiFalta "$nombre-padre" $padre "$ejecutable $($argumentos -join ' ')"
+            }
             Ok "$nombre ya está en marcha (PID $($dueno.ProcessId)); puertos $($puertos -join ', ') activos."
         } else {
             Ok "$nombre ya responde en los puertos $($puertos -join ', ') (proceso no registrado; no se detiene)."
@@ -159,6 +166,19 @@ function IniciarTrazado([string]$nombre, [string]$ejecutable, [string[]]$argumen
     }
 }
 
+function DetenerHijosPropios([int]$pidPadre) {
+    # El agente Windows lanza un hijo que es quien escucha en 8765. Solo se
+    # detienen hijos verificados como propios; nunca procesos ajenos.
+    $hijos = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$pidPadre" -ErrorAction SilentlyContinue)
+    foreach ($hijo in $hijos) {
+        $propio = $hijo.CommandLine -like "*$root*" -or $hijo.CommandLine -like '*jarvis_desktop.py*' `
+            -or $hijo.CommandLine -like '*ollama.exe*'
+        if (-not $propio) { continue }
+        DetenerHijosPropios ([int]$hijo.ProcessId)
+        try { Stop-Process -Id $hijo.ProcessId -Force -ErrorAction SilentlyContinue } catch {}
+    }
+}
+
 function DetenerTrazados() {
     $registros = @(LeerPids)
     if ($registros.Count -eq 0) { Aviso 'No hay procesos registrados por estos scripts.'; return }
@@ -175,6 +195,7 @@ function DetenerTrazados() {
             continue
         }
         try {
+            DetenerHijosPropios ([int]$item.Pid)
             Stop-Process -Id $item.Pid -Force -ErrorAction Stop
             Ok "$($item.Nombre) detenido (PID $($item.Pid))."
         } catch {

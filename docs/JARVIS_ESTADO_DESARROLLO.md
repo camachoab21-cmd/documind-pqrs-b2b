@@ -5,7 +5,7 @@ Auditoría inicial: 2026-11-28, base `6d415d92a408e944cc75bfb0521e5fca3af2ed26`.
 
 ## 1. Estado actual
 
-JARVIS quedó implementado e integrado en el monolito modular Express/React. La plataforma es funcional y demostrable en el entorno local aislado. No se ha desplegado en producción ni se ha sincronizado con GitHub. Tras la recuperación de 2026-11-29 permanecen en escucha backend `5000` (PID 900), frontend `5173` (PID 21188), agente `8765` (PID 6056), Ollama `11434` (PID 16728) y PostgreSQL `55432` (PID 22796); la instancia `5432` (PID 9444) no fue modificada. Los perfiles de navegador temporales se eliminan en `finally`; solo se conservan las capturas de evidencia documentadas en `%TEMP%\opencode\jarvis-ui`. No se cerraron ChatGPT, OpenCode, Brave/ATENA, el teclado en pantalla ni documentos personales.
+JARVIS quedó implementado e integrado en el monolito modular Express/React. La plataforma es funcional y demostrable en el entorno local aislado. No se ha desplegado en producción ni se ha sincronizado con GitHub. Tras la recuperación de 2026-11-29 permanecen en escucha backend `5000`, frontend `5173`, agente `8765`, Ollama `11434` y PostgreSQL `55432`; los PID concretos se consultan con `04_DIAGNOSTICO.bat`. La instancia `5432` no fue modificada. El ciclo `Detener` → `Iniciar` se ejecutó y verificó por puertos: todos los servicios propios se detuvieron sin huérfanos (incluido el hijo que escucha en `8765`) y volvieron a levantarse con health OK. Los perfiles de navegador temporales se eliminan en `finally`; solo se conservan las capturas de evidencia documentadas en `%TEMP%\opencode\jarvis-ui`. No se cerraron ChatGPT, OpenCode, Brave/ATENA, el teclado en pantalla ni documentos personales.
 
 | Componente | Estado | Evidencia |
 |---|---|---|
@@ -49,7 +49,7 @@ La matriz completa A01–A40 y la distinción entre pruebas aisladas, integracio
 - Scripts heredados sin ruta personal de Docker ni cierre indiscriminado de procesos Node.
 - CORS: lista cerrada de orígenes locales (`localhost`/`127.0.0.1` en `:5173`/`:3000`) con ampliación explícita por `CORS_ORIGINS`; corregía el bloqueo real `No 'Access-Control-Allow-Origin' header` al llamar `/api/repositories` desde `127.0.0.1:5173`.
 - Redirección por rol: `App.jsx` ya no fuerza `/pqrs` al autenticar; respeta `ADMIN → /dashboard`, `SUPERVISOR/AGENTE → /pqrs` y `LEGAL/FINANCIERO/RECLUTADOR → /ingesta`.
-- Registro de PID: `LeerPids()` aplana registros antiguos anidados y `GuardarPids()` valida propiedades propias, de modo que `Diagnosticar` y `Detener` ven backend, frontend, agente y Ollama.
+- Registro de PID: `LeerPids()` aplana registros antiguos anidados y `GuardarPids()` valida tipos numéricos propios, de modo que `Diagnosticar` y `Detener` ven backend, frontend, agente y Ollama. `RegistrarSiFalta()` acepta `ProcessId` (CIM) e `Id` (Start-Process) y `Detener` cierra recursivamente solo los hijos propios del agente, sin afectar al shell de OpenCode ni a PostgreSQL.
 
 ## 4. Pendiente y limitaciones reales
 
