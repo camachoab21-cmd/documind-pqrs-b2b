@@ -18,8 +18,57 @@ export default function useJarvisVoice({ prefs, append, onError, onCommand }) {
   const utterance = useRef(null);
   const epoch = useRef(0);
   const boundaryTimer = useRef(null);
+  const [level, setLevel] = useState(0);
+  const audioMeter = useRef({ stream: null, context: null, frame: 0 });
+
+  const stopMeter = useCallback(() => {
+    const meter = audioMeter.current;
+    if (meter.frame) cancelAnimationFrame(meter.frame);
+    audioMeter.current = { stream: null, context: null, frame: 0 };
+    if (meter.stream) meter.stream.getTracks().forEach((track) => track.stop());
+    if (meter.context && typeof meter.context.close === 'function') meter.context.close().catch?.(() => {});
+    setLevel(0);
+  }, []);
+
+  // Nivel real de entrada: AnalyserNode sobre el micrófono ya autorizado para dictar.
+  // Si el navegador no concede el permiso o no ofrece Web Audio, el núcleo usa el
+  // estado semántico (escuchando/procesando) y no simula una lectura.
+  const startMeter = useCallback(async (serial) => {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!navigator.mediaDevices?.getUserMedia || !AudioContextClass) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (serial !== epoch.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      const context = new AudioContextClass();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      context.createMediaStreamSource(stream).connect(analyser);
+      audioMeter.current.stream = stream;
+      audioMeter.current.context = context;
+      const data = new Uint8Array(analyser.fftSize);
+      const measure = () => {
+        if (serial !== epoch.current) return;
+        analyser.getByteTimeDomainData(data);
+        let sum = 0;
+        for (const sample of data) {
+          const normalized = (sample - 128) / 128;
+          sum += normalized * normalized;
+        }
+        setLevel(Math.min(1, Math.round(Math.sqrt(sum / data.length) * 420) / 100));
+        audioMeter.current.frame = requestAnimationFrame(measure);
+      };
+      measure();
+    } catch {
+      // Sin medición de audio la voz y el chat siguen funcionando.
+    }
+  }, []);
+
   const stop = useCallback(() => {
     epoch.current++;
+    stopMeter();
     if (recognition.current) {
       const item = recognition.current;
       recognition.current = null;
@@ -34,7 +83,7 @@ export default function useJarvisVoice({ prefs, append, onError, onCommand }) {
     clearTimeout(boundaryTimer.current);
     setAudioActive(false);
     setStage('idle');
-  }, []);
+  }, [stopMeter]);
 
   useEffect(() => {
     const update = () => {
@@ -103,8 +152,9 @@ export default function useJarvisVoice({ prefs, append, onError, onCommand }) {
         if (error !== 'aborted') onError(messages[error] || 'El dictado se interrumpió.');
         stop();
       };
-      item.onend = () => { recognition.current = null; setAudioActive(false); setStage('idle'); };
+      item.onend = () => { recognition.current = null; setAudioActive(false); setStage('idle'); stopMeter(); };
       item.start();
+      startMeter(serial);
     } catch {
       stop();
       onError('No se pudo iniciar el reconocimiento de voz.');
@@ -113,9 +163,14 @@ export default function useJarvisVoice({ prefs, append, onError, onCommand }) {
 
   function speak(text) {
     stop();
-    const voice = voices.find((v) => v.voiceURI === prefs.voice && v.lang.startsWith('es')) ||
-      voices.find((v) => v.lang === prefs.language) || voices.find((v) => v.lang.startsWith('es')) ||
-      voices[0];
+    const espanol = voices.filter((v) => /^es(-|_)/i.test(v.lang));
+    // Preferencias de español latinoamericano; se respeta la voz elegida por el usuario.
+    const prioridad = ['es-MX', 'es-CO', 'es-419', 'es-AR', 'es-CL', 'es-PE', 'es-VE', 'es-ES'];
+    const preferida = espanol.find((v) => v.voiceURI === prefs.voice) ||
+      espanol.find((v) => v.lang === prefs.language) ||
+      prioridad.map((lang) => espanol.find((v) => v.lang.toLowerCase() === lang.toLowerCase())).find(Boolean) ||
+      espanol.find((v) => /^es-/i.test(v.lang) && !v.lang.toLowerCase().includes('es-es'));
+    const voice = preferida || voices.find((v) => v.lang === prefs.language) || voices[0];
     if (!synth || !voice) return onError('Este dispositivo no ofrece síntesis de voz.');
     const item = new SpeechSynthesisUtterance(text);
     item.voice = voice;
@@ -136,6 +191,6 @@ export default function useJarvisVoice({ prefs, append, onError, onCommand }) {
     utterance.current = item;
     synth.speak(item);
   }
-  return { stage, audioActive, speak, listen, stop, voices, canListen: !!Recognition,
+  return { stage, audioActive, level, speak, listen, stop, voices, canListen: !!Recognition,
     canSpeak: voices.length > 0, canWake: !!Recognition?.available };
 }

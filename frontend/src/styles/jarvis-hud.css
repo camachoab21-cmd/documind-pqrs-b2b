@@ -1,32 +1,58 @@
-/* HUD operativo de JARVIS. Paleta inspirada en docs/referencias-jarvis/:
-   fondo casi negro, azul/cian técnico, violeta de acento y núcleo luminoso. */
+/* HUD operativo de JARVIS. Paleta inspirada en el análisis de 13 referencias
+   públicas (docs/JARVIS_ANALISIS_VISUAL.md): fondo profundo, un solo foco
+   luminoso, paneles sobrios y estados semánticos accesibles. */
 
 .jarvis-hud {
   --hud-bg: #050914;
-  --hud-panel: rgba(10, 18, 34, 0.92);
+  --hud-panel: rgba(10, 18, 34, 0.86);
   --hud-panel-soft: rgba(15, 27, 49, 0.72);
   --hud-line: rgba(84, 160, 255, 0.24);
   --hud-grid: rgba(84, 160, 255, 0.07);
   --hud-cyan: #46d8ff;
   --hud-blue: #2167e4;
   --hud-violet: #9b6bff;
-  --hud-text: #e8f2ff;
-  --hud-muted: #8da7c8;
+  --hud-text: #eef5ff;
+  --hud-muted: #a9c1de;
+  --hud-ok: #5ee6a8;
+  --hud-warn: #ffc46b;
+  --hud-bad: #ff8095;
+  --jarvis-level: 0.08;
   position: relative;
   overflow: hidden;
-  border: 1px solid rgba(84, 160, 255, 0.22);
-  border-radius: 1rem;
+  border: 1px solid var(--hud-line);
+  border-radius: 1.1rem;
   background:
-    radial-gradient(circle at 50% 44%, rgba(33, 103, 228, 0.2), transparent 34%),
-    radial-gradient(circle at 88% 0%, rgba(155, 107, 255, 0.14), transparent 30%),
+    radial-gradient(circle at 32% 46%, color-mix(in srgb, var(--hud-blue) 22%, transparent), transparent 36%),
+    radial-gradient(circle at 86% 0%, color-mix(in srgb, var(--hud-violet) 16%, transparent), transparent 32%),
     var(--hud-bg);
   color: var(--hud-text);
-  box-shadow: inset 0 0 60px rgba(2, 62, 92, 0.18), 0 12px 40px rgba(2, 8, 20, 0.35);
+  box-shadow: inset 0 0 70px rgba(2, 62, 92, 0.16), 0 16px 44px rgba(2, 8, 20, 0.28);
 }
 
-[data-corp-theme='daylight'] .jarvis-hud { --hud-blue: #2167e4; --hud-cyan: #34b9f5; }
-[data-corp-theme='slate'] .jarvis-hud { --hud-blue: #4f46e5; --hud-cyan: #58c6ff; --hud-violet: #7c5cff; }
-[data-corp-theme='obsidian'] .jarvis-hud { --hud-blue: #2167e4; --hud-cyan: #46d8ff; --hud-violet: #a879ff; }
+[data-corp-theme='daylight'] .jarvis-hud {
+  --hud-bg: #0a1930;
+  --hud-blue: #3b82f6;
+  --hud-cyan: #79e6ff;
+  --hud-violet: #a78bfa;
+  --hud-muted: #bcd0e8;
+}
+[data-corp-theme='slate'] .jarvis-hud {
+  --hud-bg: #0d1026;
+  --hud-blue: #6366f1;
+  --hud-cyan: #7dd3fc;
+  --hud-violet: #a78bfa;
+  --hud-text: #f4f5ff;
+  --hud-muted: #b7bede;
+}
+[data-corp-theme='obsidian'] .jarvis-hud {
+  --hud-bg: #04070f;
+  --hud-blue: #2563eb;
+  --hud-cyan: #67e8f9;
+  --hud-violet: #c084fc;
+  --hud-line: rgba(103, 232, 249, 0.3);
+  --hud-text: #f8fbff;
+  --hud-muted: #c3d3e8;
+}
 
 .jarvis-hud::before {
   content: '';
@@ -37,7 +63,7 @@
     linear-gradient(var(--hud-grid) 1px, transparent 1px),
     linear-gradient(90deg, var(--hud-grid) 1px, transparent 1px);
   background-size: 34px 34px;
-  mask-image: linear-gradient(to bottom, rgba(0,0,0,.8), transparent 78%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.85), transparent 78%);
 }
 
 .jarvis-hud::after {
@@ -48,13 +74,20 @@
   top: 0;
   height: 1px;
   background: linear-gradient(90deg, transparent, var(--hud-cyan), transparent);
-  opacity: 0.65;
+  opacity: 0.7;
   pointer-events: none;
 }
 
 .jarvis-hud > * { position: relative; z-index: 1; }
 .jarvis-hud-label { color: var(--hud-muted); font-size: 10px; letter-spacing: .18em; text-transform: uppercase; }
 .jarvis-hud-value { color: var(--hud-text); font-variant-numeric: tabular-nums; }
+.jarvis-hud-title { color: var(--hud-text); }
+.jarvis-hud-copy { color: var(--hud-muted); }
+.jarvis-core-status-icon { color: var(--hud-ok); }
+.jarvis-hud--error .jarvis-core-status-icon { color: var(--hud-bad); }
+.jarvis-hud--executing .jarvis-core-status-icon { color: var(--hud-warn); }
+.jarvis-state-ok { color: var(--hud-ok); }
+.jarvis-state-bad { color: var(--hud-bad); }
 .jarvis-hud-panel {
   border: 1px solid var(--hud-line);
   background: var(--hud-panel-soft);
@@ -62,53 +95,97 @@
   backdrop-filter: blur(8px);
 }
 
-.jarvis-core { position: relative; width: 176px; height: 176px; display: grid; place-items: center; flex: none; }
+/* Núcleo: una sola fuente de luz, con capas orbitales y escala ligada al nivel
+   real del micrófono (--jarvis-level). */
+.jarvis-core {
+  position: relative;
+  width: 176px;
+  height: 176px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  isolation: isolate;
+}
+.jarvis-core-halo {
+  position: absolute;
+  inset: -18px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--hud-cyan) 22%, transparent) 0%, transparent 62%);
+  opacity: calc(0.35 + var(--jarvis-level) * 0.65);
+  transform: scale(calc(0.9 + var(--jarvis-level) * 0.2));
+  transition: opacity .18s ease, transform .18s ease;
+  pointer-events: none;
+}
 .jarvis-core-ring {
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  border: 1px solid rgba(70, 216, 255, 0.18);
-  box-shadow: 0 0 34px rgba(33, 103, 228, 0.16);
+  border: 1px solid color-mix(in srgb, var(--hud-cyan) 26%, transparent);
+  box-shadow: 0 0 28px color-mix(in srgb, var(--hud-blue) 18%, transparent);
 }
-.jarvis-core-ring.outer { inset: 0; border-style: dashed; animation: jarvis-spin 24s linear infinite; }
-.jarvis-core-ring.middle { inset: 18px; border-color: rgba(155, 107, 255, 0.28); animation: jarvis-spin 14s linear infinite reverse; }
-.jarvis-core-ring.inner { inset: 38px; border-color: rgba(70, 216, 255, 0.42); border-width: 2px; animation: jarvis-pulse 2.8s ease-in-out infinite; }
+.jarvis-core-ring.outer {
+  inset: 0;
+  border-style: dashed;
+  background: conic-gradient(from 0deg, transparent 0 72%, color-mix(in srgb, var(--hud-cyan) 34%, transparent) 86%, transparent 100%);
+  animation: jarvis-spin 22s linear infinite;
+}
+.jarvis-core-ring.middle {
+  inset: 18px;
+  border-color: color-mix(in srgb, var(--hud-violet) 42%, transparent);
+  animation: jarvis-spin 13s linear infinite reverse;
+}
+.jarvis-core-ring.inner {
+  inset: 38px;
+  border-color: color-mix(in srgb, var(--hud-cyan) 62%, transparent);
+  border-width: 2px;
+  animation: jarvis-pulse 2.8s ease-in-out infinite;
+}
 .jarvis-core-dot {
   position: absolute;
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: 999px;
   background: var(--hud-cyan);
-  box-shadow: 0 0 10px var(--hud-cyan), 0 0 30px var(--hud-blue);
-  transform: translateY(-80px);
+  box-shadow: 0 0 12px var(--hud-cyan), 0 0 30px var(--hud-blue);
+  transform: translateY(calc(-80px - var(--jarvis-level) * 6px));
+  transition: transform .16s ease;
 }
 .jarvis-core-center {
-  width: 74px;
-  height: 74px;
+  width: 76px;
+  height: 76px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: radial-gradient(circle at 40% 35%, rgba(70, 216, 255, .36), rgba(33, 103, 228, .1) 55%, transparent 75%);
-  border: 1px solid rgba(70, 216, 255, .5);
-  box-shadow: inset 0 0 24px rgba(70, 216, 255, .24), 0 0 30px rgba(33,103,228,.25);
+  color: var(--hud-cyan);
+  background: radial-gradient(circle at 40% 35%, color-mix(in srgb, var(--hud-cyan) 38%, transparent), color-mix(in srgb, var(--hud-blue) 14%, transparent) 58%, transparent 78%);
+  border: 1px solid color-mix(in srgb, var(--hud-cyan) 58%, transparent);
+  box-shadow: inset 0 0 26px color-mix(in srgb, var(--hud-cyan) 24%, transparent), 0 0 34px color-mix(in srgb, var(--hud-blue) 26%, transparent);
+  transform: scale(calc(1 + var(--jarvis-level) * 0.09));
+  transition: transform .14s ease;
 }
+.jarvis-core-center svg { color: currentColor; }
 .jarvis-core.active .jarvis-core-center { animation: jarvis-glow 1.2s ease-in-out infinite; }
-.jarvis-core.error .jarvis-core-ring.inner { border-color: #fb7185; }
+.jarvis-core.listening .jarvis-core-ring.inner,
+.jarvis-core.speaking .jarvis-core-ring.inner { border-color: var(--hud-cyan); }
+.jarvis-core.error .jarvis-core-ring.inner { border-color: var(--hud-bad); }
+.jarvis-core.error .jarvis-core-center { color: var(--hud-bad); }
 
 .jarvis-wave { display: flex; align-items: flex-end; justify-content: center; gap: 3px; height: 34px; }
 .jarvis-wave span {
   width: 3px;
-  height: 6px;
+  height: calc(5px + var(--jarvis-level) * 26px * (0.45 + var(--bar) * 0.55));
+  min-height: 4px;
   border-radius: 3px;
   background: linear-gradient(to top, var(--hud-blue), var(--hud-cyan));
-  opacity: .7;
+  opacity: .82;
   animation: jarvis-wave 1.1s ease-in-out infinite alternate;
+  transition: height .12s ease;
 }
 .jarvis-wave span:nth-child(2n) { animation-delay: .18s; }
 .jarvis-wave span:nth-child(3n) { animation-delay: .34s; }
 .jarvis-wave span:nth-child(5n) { animation-delay: .52s; }
-.jarvis-core.speaking .jarvis-wave span,
-.jarvis-core.listening .jarvis-wave span { animation-duration: .48s; opacity: 1; }
+.jarvis-core.listening ~ div .jarvis-wave span,
+.jarvis-core.speaking ~ div .jarvis-wave span { animation-duration: .48s; opacity: 1; }
 
 .jarvis-scan {
   position: absolute;
@@ -116,12 +193,12 @@
   right: 0;
   height: 2px;
   top: 0;
-  background: linear-gradient(90deg, transparent, rgba(70, 216, 255, .75), transparent);
-  animation: jarvis-scan 5s linear infinite;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--hud-cyan) 80%, transparent), transparent);
+  animation: jarvis-scan 6s linear infinite;
   pointer-events: none;
 }
 
-.jarvis-meter { height: 5px; border-radius: 999px; background: rgba(141, 167, 200, .16); overflow: hidden; }
+.jarvis-meter { height: 5px; border-radius: 999px; background: rgba(141, 167, 200, .18); overflow: hidden; }
 .jarvis-meter > span {
   display: block;
   height: 100%;
@@ -133,7 +210,7 @@
 
 .jarvis-tool-chip {
   border: 1px solid var(--hud-line);
-  background: rgba(33, 103, 228, .12);
+  background: color-mix(in srgb, var(--hud-blue) 14%, transparent);
   color: var(--hud-text);
   border-radius: 999px;
   padding: 3px 9px;
@@ -142,11 +219,24 @@
 }
 
 @keyframes jarvis-spin { to { transform: rotate(360deg); } }
-@keyframes jarvis-pulse { 50% { transform: scale(1.06); opacity: .7; } }
-@keyframes jarvis-glow { 50% { box-shadow: inset 0 0 34px rgba(70,216,255,.45), 0 0 44px rgba(33,103,228,.45); } }
-@keyframes jarvis-wave { from { height: 5px; } to { height: 28px; } }
-@keyframes jarvis-scan { from { top: 0; opacity: 0; } 12% { opacity: .8; } to { top: 100%; opacity: 0; } }
+@keyframes jarvis-pulse { 50% { transform: scale(1.05); opacity: .72; } }
+@keyframes jarvis-glow {
+  50% {
+    box-shadow: inset 0 0 34px color-mix(in srgb, var(--hud-cyan) 46%, transparent),
+      0 0 46px color-mix(in srgb, var(--hud-blue) 46%, transparent);
+  }
+}
+@keyframes jarvis-wave { from { transform: scaleY(.55); } to { transform: scaleY(1.35); } }
+@keyframes jarvis-scan { from { top: 0; opacity: 0; } 12% { opacity: .75; } to { top: 100%; opacity: 0; } }
 @keyframes jarvis-slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(280%); } }
+
+@media (max-width: 640px) {
+  .jarvis-core { width: 132px; height: 132px; }
+  .jarvis-core-ring.middle { inset: 13px; }
+  .jarvis-core-ring.inner { inset: 28px; }
+  .jarvis-core-center { width: 58px; height: 58px; }
+  .jarvis-core-dot { transform: translateY(calc(-59px - var(--jarvis-level) * 4px)); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .jarvis-hud *, .jarvis-hud *::before, .jarvis-hud *::after { animation: none !important; transition: none !important; }

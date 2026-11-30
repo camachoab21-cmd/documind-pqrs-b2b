@@ -13,30 +13,37 @@ const STAGE_LABEL = {
   error: 'Error',
 };
 
-export function HudCore({ stage = 'idle', audioActive = false, busy = false, steps = [], error = false }) {
+export function HudCore({ stage = 'idle', audioActive = false, busy = false, steps = [], error = false, level = 0 }) {
   const current = error ? 'error' : busy ? 'executing' : stage;
   const active = audioActive || ['listening', 'wake', 'speaking'].includes(current) || busy;
   const completed = steps.filter((item) => item.status === 'completed').length;
   const progress = steps.length ? Math.round((completed / steps.length) * 100) : busy ? 12 : 100;
+  const energia = active ? Math.max(0.12, Math.min(1, Number(level) || 0.16)) : 0.06;
+  const estado = error ? 'error' : busy ? 'executing' : current;
   return (
-    <div className="jarvis-hud flex min-h-[214px] flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between lg:p-5">
+    <div className={`jarvis-hud jarvis-hud--${estado} flex min-h-[224px] flex-col gap-4 p-4 lg:flex-row lg:items-center lg:justify-between lg:p-5`}
+      style={{ '--jarvis-level': energia }} data-estado={estado}>
       <div className="flex items-center gap-5">
-        <div className={`jarvis-core ${active ? 'active' : ''} ${error ? 'error' : ''} ${current === 'speaking' ? 'speaking' : ''} ${current === 'listening' ? 'listening' : ''}`} aria-hidden="true">
+        <div className={`jarvis-core ${active ? 'active' : ''} ${error ? 'error' : ''} ${current === 'speaking' ? 'speaking' : ''} ${current === 'listening' ? 'listening' : ''}`}
+          role="img" aria-label={`Núcleo JARVIS: ${STAGE_LABEL[current] || 'En espera'}`}>
+          <span className="jarvis-core-halo" />
           <span className="jarvis-core-ring outer" />
-          <span className="jarvis-core-dot" />
           <span className="jarvis-core-ring middle" />
           <span className="jarvis-core-ring inner" />
-          <span className="jarvis-core-center"><BrainCircuit className="h-8 w-8 text-cyan-200" strokeWidth={1.4} /></span>
+          <span className="jarvis-core-dot" />
+          <span className="jarvis-core-center"><BrainCircuit className="h-8 w-8" strokeWidth={1.4} /></span>
         </div>
         <div className="min-w-[190px]">
           <p className="jarvis-hud-label flex items-center gap-2">
-            <CircleDot className={`h-3 w-3 ${error ? 'text-rose-400' : 'text-cyan-300'}`} /> JARVIS CORE · ONLINE
+            <CircleDot className="jarvis-core-status-icon h-3 w-3" aria-hidden="true" /> JARVIS CORE · {estado.toUpperCase()}
           </p>
-          <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white">{STAGE_LABEL[current] || 'En espera'}</h1>
-          <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-300">
+          <h1 className="jarvis-hud-title mt-1 text-2xl font-semibold tracking-tight">{STAGE_LABEL[current] || 'En espera'}</h1>
+          <p className="jarvis-hud-copy mt-1 max-w-sm text-xs leading-relaxed">
             Orquestación de herramientas autorizadas, monitorización local y ejecución verificable.
           </p>
-          <div className="jarvis-wave mt-3" aria-hidden="true">{Array.from({ length: 22 }, (_, index) => <span key={index} />)}</div>
+          <div className="jarvis-wave mt-3" aria-hidden="true">
+            {Array.from({ length: 22 }, (_, index) => <span key={index} style={{ '--bar': (index % 7) / 6 }} />)}
+          </div>
         </div>
       </div>
 
@@ -51,10 +58,10 @@ export function HudCore({ stage = 'idle', audioActive = false, busy = false, ste
           </div>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {steps.length ? steps.slice(0, 6).map((step, index) => (
-              <span key={`${step.id}-${index}`} className="jarvis-tool-chip">
-                {step.status === 'completed' ? <Check className="mr-1 inline h-3 w-3 text-emerald-300" />
-                  : step.status === 'failed' ? <X className="mr-1 inline h-3 w-3 text-rose-300" />
-                    : <Clock className="mr-1 inline h-3 w-3 text-amber-300" />}
+              <span key={`${step.id}-${index}`} className="jarvis-tool-chip" title={step.status}>
+                {step.status === 'completed' ? <Check className="mr-1 inline h-3 w-3" />
+                  : step.status === 'failed' ? <X className="mr-1 inline h-3 w-3" />
+                    : <Clock className="mr-1 inline h-3 w-3" />}
                 {step.name || step.id}
               </span>
             )) : <span className="jarvis-tool-chip">Sin pasos activos</span>}
@@ -96,9 +103,9 @@ export function TelemetryStrip({ telemetry, available, detail }) {
     <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-label="Monitorización real del computador">
       {cards.map(({ label, value, icon: Icon }, index) => (
         <div key={label} className="jarvis-hud-panel p-2.5">
-          <p className="flex items-center justify-between text-[10px] uppercase tracking-wider text-slate-400">
-            <span className="flex items-center gap-1"><Icon className="h-3 w-3 text-cyan-300" /> {label}</span>
-            <span className={available ? 'text-emerald-300' : 'text-rose-300'}>●</span>
+          <p className="jarvis-hud-label flex items-center justify-between">
+            <span className="flex items-center gap-1"><Icon className="jarvis-core-status-icon h-3 w-3" aria-hidden="true" /> {label}</span>
+            <span className={available ? 'jarvis-state-ok' : 'jarvis-state-bad'} aria-label={available ? 'Disponible' : 'No disponible'}>●</span>
           </p>
           <p className="jarvis-hud-value mt-1 truncate text-xs font-semibold" title={value}>{available ? value : detail || 'Agente no disponible'}</p>
           {index === 1 ? <div className="jarvis-meter mt-2"><span style={{ width: `${ramPct}%` }} /></div> : null}

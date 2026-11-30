@@ -13,6 +13,7 @@ import GestionPqrs from './pages/GestionPqrs';
 import PortalRadicacionPublica from './pages/PortalRadicacionPublica';
 import DigitalizacionVision from './pages/DigitalizacionVision';
 import TourGuiado from './components/TourGuiado';
+import JarvisGlobalWidget from './components/JarvisGlobalWidget';
 const Jarvis = React.lazy(() => import('./pages/Jarvis'));
 
 /**
@@ -113,6 +114,7 @@ export default function App() {
           <Route path="/*" element={<AppLayout />} />
         </Routes>
         <TourGuiado />
+        <JarvisGlobalWidget />
       </>
     );
   }

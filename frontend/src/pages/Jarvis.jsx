@@ -15,6 +15,8 @@ import {
   Clock,
   Cpu,
   Database,
+  Eye,
+  EyeOff,
   FileText,
   FolderOpen,
   Globe,
@@ -211,6 +213,7 @@ export default function Jarvis() {
   const [toolForm, setToolForm] = useState({ query: '', directory: '', path: '', content: '', url: '', text: '' });
   const [telemetry, setTelemetry] = useState(null);
   const [error, setError] = useState('');
+  const [focus, setFocus] = useState(false);
   const scrollRef = useRef(null);
 
   const appendVoice = useCallback((text) => {
@@ -487,9 +490,9 @@ export default function Jarvis() {
 
   return (
     <div className={`mx-auto grid w-full max-w-[1500px] gap-4 p-3 sm:p-5 ${prefs.compact ? 'text-[13px]' : ''}`}>
-      <HudCore stage={error ? 'error' : voice.stage} audioActive={voice.audioActive} busy={busy} steps={liveSteps} error={!!error} />
+      <HudCore stage={error ? 'error' : voice.stage} audioActive={voice.audioActive} level={voice.level} busy={busy} steps={liveSteps} error={!!error} />
 
-      <TelemetryStrip telemetry={telemetry} available={!!desktop?.available} detail={desktop?.detail} />
+      {focus ? null : <TelemetryStrip telemetry={telemetry} available={!!desktop?.available} detail={desktop?.detail} />}
 
       <header className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-sm">
         <div className="flex flex-wrap items-center gap-2">
@@ -499,6 +502,10 @@ export default function Jarvis() {
           <RadioBadge label={`Agente ${desktop?.available ? 'CONECTADO' : 'OFF'}`} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={() => setFocus((value) => !value)} aria-pressed={focus}
+            className="inline-flex items-center gap-2 rounded-xl border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-bg-main)]">
+            {focus ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />} {focus ? 'Salir de foco' : 'Modo foco'}
+          </button>
           <button type="button" onClick={() => voice.listen(false)} disabled={!voice.canListen || busy}
             className="inline-flex items-center gap-2 rounded-xl border border-[var(--color-border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--color-bg-main)] disabled:opacity-40"
             aria-pressed={voice.stage === 'listening'}>
@@ -669,7 +676,7 @@ export default function Jarvis() {
           </form>
         </section>
 
-        <aside className="flex min-h-0 flex-col overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm">
+        <aside className={`${focus ? 'hidden ' : ''}flex min-h-0 flex-col overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm`}>
           <div className="flex overflow-x-auto border-b border-[var(--color-border)]" role="tablist" aria-label="Paneles de JARVIS">
             {[
               ['chat', 'Resumen', Activity],

@@ -1,0 +1,134 @@
+/* Widget global de JARVIS disponible en todas las rutas autenticadas. */
+
+.jarvis-global-widget {
+  --wg-accent: var(--color-accent, #2563eb);
+  --wg-soft: var(--color-accent-soft, rgba(37, 99, 235, .12));
+  --wg-surface: var(--color-surface, #fff);
+  --wg-text: var(--color-text, #0f172a);
+  --wg-muted: var(--color-text-muted, #64748b);
+  --wg-border: var(--color-border, rgba(148, 163, 184, .3));
+  --wg-dark: #071225;
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  font-family: inherit;
+}
+
+.jarvis-global-orb {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: #d7f6ff;
+  background: radial-gradient(circle at 36% 30%, #1d4ed8, var(--wg-dark) 76%);
+  box-shadow: 0 10px 28px rgba(2, 8, 23, .35), inset 0 0 16px rgba(103, 232, 249, .25);
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+.jarvis-global-orb:hover,
+.jarvis-global-orb:focus-visible { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(2, 8, 23, .45), 0 0 0 3px var(--wg-soft); }
+.jarvis-global-ring {
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 1px dashed color-mix(in srgb, var(--wg-accent) 60%, transparent);
+  animation: jarvis-wg-spin 18s linear infinite;
+}
+.jarvis-global-core { position: relative; display: grid; place-items: center; z-index: 1; }
+.jarvis-global-dot {
+  position: absolute;
+  top: 3px;
+  right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6ee7b7;
+  box-shadow: 0 0 8px #6ee7b7;
+}
+.jarvis-global-widget[data-estado='error'] .jarvis-global-dot { background: #fb7185; box-shadow: 0 0 8px #fb7185; }
+.jarvis-global-widget[data-estado='active'] .jarvis-global-dot { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+.jarvis-global-tip {
+  position: absolute;
+  right: 64px;
+  bottom: 18px;
+  white-space: nowrap;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--wg-border);
+  background: var(--wg-surface);
+  color: var(--wg-muted);
+  font-size: 10px;
+  opacity: 0;
+  transform: translateX(6px);
+  transition: opacity .18s ease, transform .18s ease;
+  pointer-events: none;
+}
+.jarvis-global-widget:hover .jarvis-global-tip { opacity: 1; transform: translateX(0); }
+
+.jarvis-global-panel {
+  width: min(330px, calc(100vw - 32px));
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--wg-border);
+  background: var(--wg-surface);
+  color: var(--wg-text);
+  box-shadow: 0 20px 50px rgba(2, 8, 23, .3);
+  animation: jarvis-wg-in .2s ease-out;
+}
+.jarvis-global-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px;
+  border-bottom: 1px solid var(--wg-border);
+  background: linear-gradient(120deg, var(--wg-soft), transparent);
+}
+.jarvis-global-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--wg-soft); color: var(--wg-accent); }
+.jarvis-global-title { font-size: 13px; font-weight: 700; }
+.jarvis-global-sub { font-size: 10px; color: var(--wg-muted); }
+.jarvis-global-close { border: 0; background: transparent; color: var(--wg-muted); cursor: pointer; padding: 4px; border-radius: 6px; }
+.jarvis-global-close:hover { background: var(--wg-soft); color: var(--wg-text); }
+.jarvis-global-body { padding: 12px; }
+.jarvis-global-status { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.jarvis-global-status li { display: flex; align-items: center; gap: 7px; font-size: 11px; padding: 5px 7px; border-radius: 8px; background: var(--wg-soft); }
+.jarvis-global-status li strong { margin-left: auto; font-size: 10px; letter-spacing: .08em; }
+.jarvis-global-ok { width: 12px; height: 12px; color: #10b981; }
+.jarvis-global-off { width: 12px; height: 12px; color: #f43f5e; }
+.jarvis-global-error { margin: 0 0 8px; font-size: 11px; color: #e11d48; }
+.jarvis-global-hint { margin: 10px 0 0; font-size: 10px; line-height: 1.5; color: var(--wg-muted); }
+.jarvis-global-foot { display: flex; gap: 8px; padding: 0 12px 12px; }
+.jarvis-global-open {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: 0;
+  border-radius: 10px;
+  padding: 9px;
+  background: var(--wg-accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.jarvis-global-refresh { display: grid; place-items: center; width: 36px; border-radius: 10px; border: 1px solid var(--wg-border); background: transparent; color: var(--wg-muted); cursor: pointer; }
+
+@keyframes jarvis-wg-spin { to { transform: rotate(360deg); } }
+@keyframes jarvis-wg-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .jarvis-global-widget *, .jarvis-global-widget *::before { animation: none !important; transition: none !important; }
+}
+@media (max-width: 640px) {
+  .jarvis-global-widget { right: 12px; bottom: 12px; }
+  .jarvis-global-tip { display: none; }
+}
