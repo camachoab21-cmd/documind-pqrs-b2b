@@ -231,7 +231,7 @@ export async function classifyTool({ text, toolManifest = [], provider = 'auto',
     'Eres un clasificador de intenciones de JARVIS. No converses ni expliques.',
     'Traduce la instrucción del usuario a una secuencia corta de herramientas del catálogo real.',
     'Nunca inventes identificadores, parámetros, apps, rutas ni URLs. Si no hay una herramienta clara, devuelve {"steps":[]}.',
-    'Para acciones de dispositivos sensibles (cámara, micrófono, grabación, transmisión) no propongas captura: solo se permite abrir la app Cámara con desktop.app.open.',
+    'Solo se permite una foto única con camera.capture, que siempre requiere confirmación explícita e indicador visible. Abrir la app Cámara con desktop.app.open nunca activa el sensor. No propongas grabación de video/audio, captura de pantalla ni transmisión.',
     'Devuelve únicamente JSON con la forma {"steps":[{"id":"...","args":{...}}]} y máximo 4 pasos.',
     `Catálogo:\n${lines}`,
   ].join(' ');

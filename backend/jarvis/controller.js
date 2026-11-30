@@ -173,15 +173,23 @@ export const tool = handle(async (req, res) => {
   const args = validateArgs(toolId, req.body?.args || {});
   const session = sessionTag(req.body?.session);
   const preferences = await getPreferences(req.user.id);
+  let confirmationId = null;
   if (definition.confirmation) {
-    const confirmationId = req.body?.confirmationId;
+    confirmationId = typeof req.body?.confirmationId === 'string' ? req.body.confirmationId : null;
     if (!confirmationId) {
       const confirmation = issueConfirmation(req.user.id, toolId, args, definition.name);
       return res.status(202).json({ ok: true, status: 'awaiting_confirmation', confirmation });
     }
     consumeConfirmation(req.user.id, confirmationId, toolId, args);
   }
-  const result = await executeDirectTool({ user: req.user, tool: toolId, args, preferences, session });
+  const result = await executeDirectTool({
+    user: req.user,
+    tool: toolId,
+    args,
+    preferences,
+    session,
+    confirmationId,
+  });
   res.json({ ok: true, ...result });
 });
 

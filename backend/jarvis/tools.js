@@ -137,6 +137,14 @@ export const TOOL_REGISTRY = Object.freeze({
     timeoutMs: 10000,
     input: { app: 'string', text: 'string' },
   },
+  'camera.capture': {
+    name: 'Capturar una foto con la cámara local',
+    description: 'Toma una sola imagen con el primer índice de cámara disponible, muestra un indicador visible con botón Detener y guarda el archivo solo en %TEMP%\\documind-jarvis\\camera. Requiere sesión etiquetada y confirmación explícita de un solo uso. No graba video ni audio y no transmite nada.',
+    risk: 'sensitive',
+    confirmation: true,
+    timeoutMs: 30000,
+    input: {},
+  },
   'browser.open': {
     name: 'Navegar en navegador',
     description: 'Abre una URL pública en un navegador aislado y devuelve el contenido visible.',

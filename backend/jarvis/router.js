@@ -1,4 +1,4 @@
-import { ALLOWED_APP_KEYS, canonicalApp, isSensitiveDeviceRequest, normalizeCapabilityText } from './capabilities.js';
+import { ALLOWED_APP_KEYS, canonicalApp, isCameraCaptureRequest, isSensitiveDeviceRequest, normalizeCapabilityText } from './capabilities.js';
 
 const MODULES = [
   { path: '/vision', patterns: [/escaner|digitaliz|lector de documentos|vision artificial|modulo de vision/] },
@@ -61,6 +61,10 @@ export function routeInstruction(text, { publicQuery = false } = {}) {
     }
   };
 
+  if (isCameraCaptureRequest(n)) {
+    push('camera.capture', {}, 'camera-capture', 1);
+    return { steps, intent, confidence, needsModel: false };
+  }
   if (isSensitiveDeviceRequest(n)) {
     push('capabilities.describe', { text: raw }, 'sensitive-device', 1);
     return { steps, intent, confidence, needsModel: false };

@@ -3,11 +3,11 @@ import { JarvisError, ensure, inputText } from './policy.js';
 import { TOOL_REGISTRY, listTickets, planDetailed, searchDocuments } from './tools.js';
 import { capabilityAnswer, toolManifest } from './capabilities.js';
 import { validateModelSteps, publicQueryRequested } from './router.js';
-import { sessionTag } from './session.js';
+import { newSessionTag, sessionTag } from './session.js';
 import { searchPublic } from './web.js';
 import { openPublicPage } from './browser.js';
 import { classifyTool, converse, status as providerStatus } from './models.js';
-import { callDesktop, desktopStatus } from './desktop.js';
+import { callDesktop, cameraAuthorization, desktopStatus } from './desktop.js';
 import { audit, recentConversation, saveTurn } from './store.js';
 
 const MAX_STEPS = 8;
@@ -41,6 +41,14 @@ function planHash(steps) {
 
 function isConfirmationStep(step) {
   return TOOL_REGISTRY[step.id]?.confirmation === true;
+}
+
+/** La captura solo se autoriza después de consumir la confirmación del gateway. */
+function captureAuthorization({ tool, confirmationId, user, session, args }) {
+  if (tool !== 'camera.capture') return null;
+  ensure(session, 400, 'La captura requiere una etiqueta de sesión.');
+  ensure(confirmationId, 409, 'La captura requiere una confirmación aprobada.');
+  return cameraAuthorization({ confirmationId, userId: user.id, session, tool, args });
 }
 
 export function issueConfirmation(userId, tool, args, summary) {
@@ -138,7 +146,7 @@ function stepSummary(step, result) {
   return 'Operación completada.';
 }
 
-async function executeStep({ user, step, text, provider, cloudConsent, prefs, signal, runId, session = null }) {
+async function executeStep({ user, step, text, provider, cloudConsent, prefs, signal, runId, session = null, authorization = null }) {
   if (!TOOL_REGISTRY[step.id]) throw new JarvisError(400, 'Herramienta no registrada.');
   if (step.id === 'navigate') {
     ensure(ALLOWED_PATHS.has(step.args?.path), 400, 'Ruta interna no permitida.');
@@ -170,6 +178,12 @@ async function executeStep({ user, step, text, provider, cloudConsent, prefs, si
       data: page,
     };
   }
+  if (step.id === 'camera.capture') {
+    ensure(session, 400, 'La captura requiere una etiqueta de sesión.');
+    ensure(authorization, 409, 'La captura requiere una confirmación aprobada.');
+    const result = await callDesktop('camera.capture', step.args || {}, signal, TOOL_REGISTRY[step.id].timeoutMs, session, authorization);
+    return { answer: summarizeCamera(result), sources: [], data: result };
+  }
   if (step.id.startsWith('desktop.')) {
     const tool = step.id.slice('desktop.'.length);
     const timeout = TOOL_REGISTRY[step.id].timeoutMs;
@@ -177,6 +191,10 @@ async function executeStep({ user, step, text, provider, cloudConsent, prefs, si
     return { answer: summarizeDesktop(tool, result), sources: [], data: result };
   }
   throw new JarvisError(400, 'Herramienta no ejecutable.');
+}
+
+function summarizeCamera(result) {
+  return `Foto capturada y guardada: ${result.archivo} (${result.bytes} bytes). Indicador: ${result.indicador?.estado || 'cerrado'}. No se grabó video ni audio y no se transmitió nada.`;
 }
 
 function summarizeDesktop(tool, result) {
@@ -218,7 +236,7 @@ function summarizeDesktop(tool, result) {
  */
 export async function runJarvis({ user, body, preferences, session = null }) {
   const text = inputText(body?.text, 2000);
-  const tag = sessionTag(session);
+  let tag = sessionTag(session);
   const mode = preferences.mode || 'supervised';
   const provider = ['auto', 'local', 'ollama', 'gemini'].includes(body?.provider) ? body.provider : preferences.provider;
   const cloudConsent = body?.cloudConsent === true;
@@ -252,6 +270,8 @@ export async function runJarvis({ user, body, preferences, session = null }) {
     }
   }
   ensure(steps.length > 0 && steps.length <= MAX_STEPS, 400, 'El plan excede el límite de pasos.');
+  const captureStep = steps.find((step) => step.id === 'camera.capture');
+  if (captureStep) tag = tag || newSessionTag();
 
   for (const step of steps) {
     const definition = TOOL_REGISTRY[step.id];
@@ -300,6 +320,16 @@ export async function runJarvis({ user, body, preferences, session = null }) {
     confirmations.delete(confirmation.id);
   }
 
+  const authorization = captureStep
+    ? captureAuthorization({
+      tool: captureStep.id,
+      confirmationId: body?.confirmationId,
+      user,
+      session: tag,
+      args: captureStep.args || {},
+    })
+    : null;
+
   const runId = crypto.randomUUID();
   const controller = new AbortController();
   const startedAt = Date.now();
@@ -331,6 +361,7 @@ export async function runJarvis({ user, body, preferences, session = null }) {
           signal: controller.signal,
           runId,
           session: tag,
+          authorization,
         });
         controller.signal.throwIfAborted();
         if (result.provider) providerUsed = result.provider;
@@ -434,10 +465,11 @@ export async function runJarvis({ user, body, preferences, session = null }) {
   }
 }
 
-export async function executeDirectTool({ user, tool, args, preferences, signal, session = null }) {
+export async function executeDirectTool({ user, tool, args, preferences, signal, session = null, confirmationId = null }) {
   const definition = TOOL_REGISTRY[tool];
   ensure(definition, 400, 'Herramienta no registrada.');
-  const tag = sessionTag(session);
+  let tag = sessionTag(session);
+  if (tool === 'camera.capture') tag = tag || newSessionTag();
   const mode = preferences.mode || 'supervised';
   if (mode === 'assistant' && !['read', 'ui'].includes(definition.risk)) {
     throw new JarvisError(403, `El modo asistente no ejecuta acciones de tipo ${definition.risk}.`);
@@ -450,6 +482,9 @@ export async function executeDirectTool({ user, tool, args, preferences, signal,
   Object.assign(controller, { runId, startedAt });
   if (emergencyStatus(user.id).active) throw new JarvisError(423, 'La parada de emergencia está activa.');
   if (directRuns.has(user.id)) throw new JarvisError(409, 'Ya hay una herramienta directa en ejecución.');
+  const authorization = tool === 'camera.capture'
+    ? captureAuthorization({ tool, confirmationId, user, session: tag, args: args || {} })
+    : null;
   directRuns.set(user.id, controller);
   let failed = false;
   try {
@@ -463,6 +498,7 @@ export async function executeDirectTool({ user, tool, args, preferences, signal,
       signal: controller.signal,
       runId,
       session: tag,
+      authorization,
     });
     await audit({ userId: user.id, runId, tool, status: 'completed', detail: { direct: true, risk: definition.risk } });
     return { tool, runId, status: 'completed', summary: stepSummary({ id: tool, args: args || {} }, result), data: result.data ?? null, sources: result.sources || [] };
@@ -484,7 +520,9 @@ export async function executeDirectTool({ user, tool, args, preferences, signal,
   } finally {
     signal?.removeEventListener('abort', forward);
     directRuns.delete(user.id);
-    if (tag && failed) {
+    // La captura se limpia también cuando termina bien: el indicador ya se
+    // cerró, pero el inventario de la sesión no debe quedar abierto.
+    if (tag && (failed || tool === 'camera.capture')) {
       try {
         await callDesktop('session.cleanup', {}, new AbortController().signal, 15000, tag);
       } catch {

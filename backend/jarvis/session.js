@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { JarvisError } from './policy.js';
 
 /**
@@ -13,4 +14,13 @@ export function sessionTag(value) {
     throw new JarvisError(400, 'Etiqueta de sesión de prueba inválida.');
   }
   return value;
+}
+
+/**
+ * Etiqueta generada por el gateway para operaciones sensibles que no llegaron
+ * con una etiqueta del llamador. Sigue siendo una sesión etiquetada: el agente
+ * registra y libera bajo esta etiqueta, y el modelo nunca la ve.
+ */
+export function newSessionTag() {
+  return `jt_${crypto.randomBytes(8).toString('hex')}`;
 }

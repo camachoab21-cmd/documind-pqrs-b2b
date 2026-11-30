@@ -2,11 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { JarvisError } from './policy.js';
+import { ensure, JarvisError } from './policy.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_URL = 'http://127.0.0.1:8765';
 const MAX_RESPONSE = 512 * 1024;
+const CAMERA_AUTH_MS = 90 * 1000;
 
 export function desktopUrl() {
   const raw = process.env.JARVIS_DESKTOP_URL || DEFAULT_URL;
@@ -109,7 +110,41 @@ export async function desktopStatus(signal) {
   }
 }
 
-export async function callDesktop(tool, args = {}, signal, timeoutMs = 8000, session = null) {
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/**
+ * Autorización de un solo uso para `camera.capture`. Se deriva del token de
+ * vinculación que ya comparten gateway y agente: no se crea ni se expone una
+ * credencial nueva. El gateway ya consumió el `confirmationId`; el agente
+ * verifica la firma, la sesión, los argumentos y que el id no haya sido usado.
+ */
+export function cameraAuthorization({ confirmationId, userId, session, tool, args }) {
+  ensure(tool === 'camera.capture', 400, 'Autorización de cámara inválida.');
+  ensure(session && /^jt_[0-9a-f]{8,32}$/.test(session), 400, 'La captura requiere una etiqueta de sesión válida.');
+  ensure(typeof confirmationId === 'string' && confirmationId.length >= 16, 409, 'Se requiere una confirmación aprobada.');
+  const token = desktopToken();
+  ensure(token, 503, 'El agente local no está vinculado.');
+  const payload = {
+    v: 1,
+    id: confirmationId,
+    userId: String(userId),
+    tool,
+    session,
+    argsHash: crypto.createHash('sha256').update(canonicalJson(args || {})).digest('hex'),
+    exp: Date.now() + CAMERA_AUTH_MS,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const mac = crypto.createHmac('sha256', token).update(encoded).digest('base64url');
+  return `${encoded}.${mac}`;
+}
+
+export async function callDesktop(tool, args = {}, signal, timeoutMs = 8000, session = null, authorization = null) {
   const data = await request('/execute', {
     method: 'POST',
     body: {
@@ -117,6 +152,7 @@ export async function callDesktop(tool, args = {}, signal, timeoutMs = 8000, ses
       args,
       requestId: crypto.randomUUID(),
       ...(session ? { session } : {}),
+      ...(authorization ? { authorization } : {}),
     },
     signal,
     timeoutMs,

@@ -2,9 +2,9 @@ import { jest } from '@jest/globals';
 import db from '../config/db.js';
 import { consultarRAG } from '../controllers/chat.controller.js';
 import { TOOL_REGISTRY, plan } from '../jarvis/tools.js';
-import { ALLOWED_APP_KEYS, capabilityAnswer, toolManifest } from '../jarvis/capabilities.js';
+import { ALLOWED_APP_KEYS, capabilityAnswer, isCameraCaptureRequest, toolManifest } from '../jarvis/capabilities.js';
 import { validateModelSteps } from '../jarvis/router.js';
-import { sessionTag } from '../jarvis/session.js';
+import { newSessionTag, sessionTag } from '../jarvis/session.js';
 import { JarvisError, inputText, positiveId } from '../jarvis/policy.js';
 import {
   executeDirectTool, issueConfirmation, consumeConfirmation, stopUser, resumeUser, runJarvis,
@@ -48,7 +48,11 @@ describe('JARVIS - planificación determinista y registro de herramientas', () =
     expect(TOOL_REGISTRY['web.search'].confirmation).toBe(true);
     expect(TOOL_REGISTRY['desktop.files.create'].confirmation).toBe(true);
     expect(TOOL_REGISTRY['desktop.ui.set_text'].confirmation).toBe(true);
+    expect(TOOL_REGISTRY['camera.capture'].confirmation).toBe(true);
+    expect(TOOL_REGISTRY['camera.capture'].risk).toBe('sensitive');
     expect(TOOL_REGISTRY['desktop.system.status'].risk).toBe('read');
+    expect(toolManifest(TOOL_REGISTRY, { desktopAvailable: false }).some((item) => item.id === 'camera.capture')).toBe(false);
+    expect(toolManifest(TOOL_REGISTRY, { desktopAvailable: true }).find((item) => item.id === 'camera.capture')?.available).toBe(true);
   });
 
   test('interpreta lenguaje natural para abrir apps y distingue dispositivos sensibles', () => {
@@ -56,8 +60,12 @@ describe('JARVIS - planificación determinista y registro de herramientas', () =
     expect(plan('necesito abrir el bloc de notas')).toEqual([{ id: 'desktop.app.open', args: { app: 'notepad' } }]);
     expect(plan('ir al dashboard').map((step) => step.id)).toContain('navigate');
     expect(plan('graba con la cámara').map((step) => step.id)).toEqual(['capabilities.describe']);
-    expect(plan('toma una foto').map((step) => step.id)).toEqual(['capabilities.describe']);
+    expect(plan('toma una foto')).toEqual([{ id: 'camera.capture', args: {} }]);
+    expect(plan('captura una imagen de la cámara')).toEqual([{ id: 'camera.capture', args: {} }]);
+    expect(capabilityAnswer('toma una foto')).toMatch(/confirmación explícita/i);
     expect(capabilityAnswer('graba con la cámara')).toMatch(/no puedo activar el sensor/i);
+    expect(isCameraCaptureRequest('captura la pantalla')).toBe(false);
+    expect(isCameraCaptureRequest('graba con la cámara')).toBe(false);
     expect(capabilityAnswer('¿qué puedes hacer?')).toMatch(/Cámara de Windows/);
   });
 
@@ -112,6 +120,7 @@ describe('JARVIS - validación de entradas y políticas', () => {
 
   test('la etiqueta de sesión es cerrada y no se expone al modelo', () => {
     expect(sessionTag('jt_ab12cd34')).toBe('jt_ab12cd34');
+    expect(newSessionTag()).toMatch(/^jt_[0-9a-f]{16}$/);
     expect(sessionTag(undefined)).toBeNull();
     expect(() => sessionTag('jt_ABCDEF12')).toThrow(JarvisError);
     expect(() => sessionTag('../etc/passwd')).toThrow(JarvisError);

@@ -100,6 +100,20 @@ export function canonicalApp(value) {
   return null;
 }
 
+const CAMERA_CAPTURE = [
+  /(tomar|toma|tomo|sacar|saca|hacer|haz|hazme|capturar|captura).{0,24}(foto|fotografia|imagen|snapshot)/,
+  /(foto|fotografia|captura).{0,24}(con|de|desde|por).{0,12}(camara|webcam)/,
+  /(camara|webcam).{0,20}(foto|fotografia|captura)/,
+];
+const CAPTURE_EXCLUDED = /(grabar|graba|grabare|grabacion|grabando|video|transmit|transmite|transmision|stream|pantalla|screenshot|pantallazo|microfono|audio|cinta)/;
+
+/** Una foto única es distinta de grabar, transmitir o capturar la pantalla. */
+export function isCameraCaptureRequest(text) {
+  const n = normalizeCapabilityText(text);
+  if (CAPTURE_EXCLUDED.test(n)) return false;
+  return CAMERA_CAPTURE.some((pattern) => pattern.test(n));
+}
+
 /** Descripción entreganible al modelo: solo identificadores y parámetros reales. */
 export function toolManifest(registry, runtime = {}) {
   return Object.entries(registry).map(([id, definition]) => ({
@@ -109,7 +123,7 @@ export function toolManifest(registry, runtime = {}) {
     parameters: Object.keys(definition.input || {}).filter((key) => key !== 'session'),
     risk: definition.risk,
     confirmation: definition.confirmation,
-    available: id.startsWith('desktop.') ? runtime.desktopAvailable !== false : true,
+    available: id.startsWith('desktop.') || id === 'camera.capture' ? runtime.desktopAvailable !== false : true,
     apps: id.startsWith('desktop.app.') ? ALLOWED_APP_KEYS : undefined,
   })).filter((item) => item.available !== false || item.id === 'capabilities.describe');
 }
@@ -140,6 +154,7 @@ const SENSITIVE = [
 
 export function isSensitiveDeviceRequest(text) {
   const normalized = normalizeCapabilityText(text);
+  if (isCameraCaptureRequest(normalized)) return false;
   return SENSITIVE.some((pattern) => pattern.test(normalized));
 }
 
@@ -150,10 +165,19 @@ export function capabilityAnswer(text, runtime = {}) {
     ? 'El agente local no está disponible en este momento; las operaciones de escritorio se informarán como no disponibles.'
     : 'El agente local opera en loopback con token y listas cerradas.';
 
+  if (isCameraCaptureRequest(normalized)) {
+    return [
+      'Puedo tomar una fotografía única con la cámara local si el agente Windows está disponible.',
+      'Requiere tu confirmación explícita de un solo uso: verás el indicador "JARVIS: CÁMARA EN USO" con un botón Detener.',
+      'La imagen se guarda solo en %TEMP%\\documind-jarvis\\camera con la etiqueta de la sesión. No grabo video ni audio y no transmito imágenes.',
+      agent,
+    ].join(' ');
+  }
+
   if (isSensitiveDeviceRequest(normalized)) {
     return [
-      'Puedo abrir la aplicación Cámara de Windows como cualquier otra app autorizada.',
-      'No puedo activar el sensor, tomar fotografías, grabar pantalla o video, escuchar el micrófono ni transmitir imágenes: esas acciones no están autorizadas y no están implementadas.',
+      'Puedo abrir la aplicación Cámara de Windows como cualquier otra app autorizada y tomar una foto solo con confirmación explícita.',
+      'No puedo activar el sensor para grabar pantalla o video, escuchar el micrófono ni transmitir imágenes: esas acciones no están autorizadas y no están implementadas.',
       `Aplicaciones de escritorio permitidas: ${apps.join(', ')}. ${agent}`,
     ].join(' ');
   }
@@ -167,7 +191,8 @@ export function capabilityAnswer(text, runtime = {}) {
     '· Consultar PQRS, SLA y documentos con permisos de tu usuario y citas verificables.',
     '· Buscar en el catálogo público de Datos Abiertos de Colombia y abrir URLs públicas en un navegador aislado; ambas requieren confirmación.',
     '· Leer CPU, RAM, disco y batería del agente Windows, y abrir o enfocar aplicaciones autorizadas.',
-    `· Aplicaciones autorizadas: ${apps.join(', ')}. Cada apertura se limita a la app; no se captura ni transmite contenido de dispositivos sensibles.`,
+    `· Aplicaciones autorizadas: ${apps.join(', ')}. Cada apertura se limita a la app; abrir Cámara no activa el sensor ni captura contenido.`,
+    '· Tomar una foto única con la cámara local solo con confirmación explícita e indicador visible; nunca grabar video/audio ni transmitir.',
     '· Buscar y leer archivos de texto dentro de directorios autorizados; crear archivos nuevos solo con confirmación.',
     '· Inspeccionar controles de apps autorizadas y escribir en el Bloc de notas con verificación y confirmación.',
     '· Gestionar rutinas, preferencias, historial y parada de emergencia, siempre con auditoría.',
