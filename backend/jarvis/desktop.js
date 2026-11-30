@@ -137,7 +137,7 @@ export function cameraAuthorization({ confirmationId, userId, session, tool, arg
     tool,
     session,
     argsHash: crypto.createHash('sha256').update(canonicalJson(args || {})).digest('hex'),
-    exp: Date.now() + CAMERA_AUTH_MS,
+    exp: Math.floor(Date.now() / 1000) + Math.floor(CAMERA_AUTH_MS / 1000),
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const mac = crypto.createHmac('sha256', token).update(encoded).digest('base64url');
