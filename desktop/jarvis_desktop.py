@@ -7,6 +7,8 @@ arbitrarias: cada operación se valida contra listas y directorios permitidos.
 from __future__ import annotations
 
 import atexit
+import base64
+import hashlib
 import hmac
 import json
 import os
@@ -18,6 +20,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
+import camera_tools
 import safe_files
 import windows_tools
 
@@ -37,6 +40,10 @@ RATE_STATE = {"window": 0, "count": 0}
 # Etiqueta de sesión de prueba. Solo el agente registra recursos bajo esta
 # etiqueta; nunca se infiere del lenguaje natural ni del catálogo de apps.
 SESSION_RE = re.compile(r"^jt_[0-9a-f]{8,32}$")
+CAMERA_AUTH_ID_RE = re.compile(r"^[0-9a-fA-F-]{36}$")
+CAMERA_AUTH_TTL_SECONDS = 120
+USED_CAMERA_AUTHORIZATIONS = {}
+CAMERA_AUTH_LOCK = threading.Lock()
 
 
 def _session_ttl():
@@ -122,6 +129,60 @@ def validate_session(value):
     return value
 
 
+def _decode_b64url(value):
+    return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+
+
+def _canonical_json(value):
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def verify_camera_authorization(raw, session, args):
+    """Valida la autorización de un solo uso emitida por el gateway."""
+    if not isinstance(raw, str) or raw.count(".") != 1:
+        raise PermissionError("La captura requiere una autorización del gateway.")
+    encoded, mac = raw.split(".", 1)
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", encoded) or not re.fullmatch(r"[A-Za-z0-9_-]+", mac):
+        raise PermissionError("Autorización de cámara inválida.")
+    expected = hmac.new(TOKEN.encode("utf-8"), encoded.encode("ascii"), hashlib.sha256).digest()
+    if not hmac.compare_digest(_decode_b64url(mac), expected):
+        raise PermissionError("Autorización de cámara inválida.")
+    try:
+        payload = json.loads(_decode_b64url(encoded))
+    except (ValueError, UnicodeDecodeError):
+        raise PermissionError("Autorización de cámara no válida.")
+    if not isinstance(payload, dict) or payload.get("v") != 1 or payload.get("tool") != "camera.capture":
+        raise PermissionError("Autorización de cámara no válida.")
+    if payload.get("session") != session:
+        raise PermissionError("La autorización corresponde a otra sesión.")
+    if payload.get("argsHash") != hashlib.sha256(_canonical_json(args).encode("utf-8")).hexdigest():
+        raise PermissionError("La autorización no corresponde a estos parámetros.")
+    expires = payload.get("exp")
+    if not isinstance(expires, (int, float)) or expires <= time.time():
+        raise PermissionError("La autorización de cámara expiró.")
+    confirmation_id = payload.get("id")
+    if not isinstance(confirmation_id, str) or not CAMERA_AUTH_ID_RE.fullmatch(confirmation_id):
+        raise PermissionError("Autorización de cámara no válida.")
+    with CAMERA_AUTH_LOCK:
+        now = time.time()
+        for key, value in list(USED_CAMERA_AUTHORIZATIONS.items()):
+            if value <= now:
+                USED_CAMERA_AUTHORIZATIONS.pop(key, None)
+        if confirmation_id in USED_CAMERA_AUTHORIZATIONS:
+            raise PermissionError("La autorización de cámara ya fue utilizada.")
+        USED_CAMERA_AUTHORIZATIONS[confirmation_id] = min(expires, now + CAMERA_AUTH_TTL_SECONDS)
+    return payload
+
+
+def register_camera_indicator(session, info):
+    """Registra el HWND/PID del indicador como recurso de la sesión."""
+    if not session:
+        raise PermissionError("La captura requiere una sesión etiquetada.")
+    record = session_record(session)
+    with SESSIONS_LOCK:
+        record.setdefault("cameras", []).append(dict(info))
+
+
 def session_record(tag: str):
     """Crea o renueva el inventario de recursos propiedad de una sesión."""
     now = time.time()
@@ -129,7 +190,7 @@ def session_record(tag: str):
         record = SESSIONS.get(tag)
         if record is None:
             record = {"tag": tag, "created": now, "lastUsed": now, "windows": {},
-                      "files": [], "profiles": [], "metadata": []}
+                      "files": [], "profiles": [], "cameras": [], "metadata": []}
             SESSIONS[tag] = record
         else:
             record["lastUsed"] = now
@@ -160,8 +221,9 @@ def cleanup_session(tag: str):
     """Libera exclusivamente los recursos registrados bajo una etiqueta."""
     with SESSIONS_LOCK:
         record = SESSIONS.pop(tag, None)
-    summary = {"sesion": tag, "ventanas": 0, "archivos": 0, "perfiles": 0,
-               "errores": [], "ventanas_vivas": 0, "procesos_vivos": [], "perfiles_vivos": 0}
+    summary = {"sesion": tag, "ventanas": 0, "archivos": 0, "perfiles": 0, "camaras": 0,
+               "errores": [], "ventanas_vivas": 0, "procesos_vivos": [], "perfiles_vivos": 0,
+               "camaras_vivas": 0}
     if not record:
         return summary
     for handle, item in list(record["windows"].items()):
@@ -176,6 +238,12 @@ def cleanup_session(tag: str):
                                               record["created"])
         except (ValueError, PermissionError, OSError) as error:
             summary["errores"].append(f"ventana {handle}: {type(error).__name__}: {error}")
+    for item in list(record.get("cameras", [])):
+        try:
+            windows_tools.close_indicator(item["handle"], item["pid"], identity=item.get("identity"))
+            summary["camaras"] += 1
+        except (ValueError, PermissionError, OSError) as error:
+            summary["errores"].append(f"camara: {type(error).__name__}: {error}")
     for path in list(record["files"]):
         try:
             ensure_allowed(Path(path))
@@ -196,6 +264,9 @@ def cleanup_session(tag: str):
         current = windows_tools.process_identity(item["pid"])
         if current is not None and (item["identity"] is None or current == item["identity"]):
             summary["procesos_vivos"].append(item["pid"])
+    for item in record.get("cameras", []):
+        if windows_tools.indicator_alive(item["handle"], item["pid"]):
+            summary["camaras_vivas"] += 1
     summary["perfiles_vivos"] = sum(1 for path in record["profiles"] if Path(path).exists())
     return summary
 
@@ -501,6 +572,16 @@ def tool_session_cleanup(args, session=None):
     return cleanup_session(session)
 
 
+def tool_camera_capture(args, session=None, authorization=None):
+    if not session:
+        raise PermissionError("La captura de cámara solo se permite en una sesión etiquetada.")
+    if args:
+        raise ValueError("La captura de cámara no acepta parámetros.")
+    verify_camera_authorization(authorization, session, {})
+    return camera_tools.capture_once(
+        session, lambda info: register_camera_indicator(session, info))
+
+
 # `session.cleanup` solo existe en el agente: no está en TOOL_REGISTRY, no se
 # ofrece al modelo y solo se invoca desde el gateway autenticado o el respaldo
 # por TTL de este proceso.
@@ -516,6 +597,7 @@ TOOLS = {
     "ui.inspect": tool_ui_inspect,
     "ui.invoke": tool_ui_invoke,
     "ui.set_text": tool_ui_set_text,
+    "camera.capture": tool_camera_capture,
     "session.cleanup": tool_session_cleanup,
 }
 
@@ -616,7 +698,10 @@ class Handler(BaseHTTPRequestHandler):
             session = validate_session(payload.get("session"))
             if session:
                 session_record(session)
-            result = TOOLS[tool](payload.get("args") or {}, session=session)
+            kwargs = {"session": session}
+            if tool == "camera.capture":
+                kwargs["authorization"] = payload.get("authorization")
+            result = TOOLS[tool](payload.get("args") or {}, **kwargs)
             return self._send(200, {"ok": True, "tool": tool, "result": result})
         except PermissionError as error:
             return self._send(403, {"ok": False, "error": str(error)})

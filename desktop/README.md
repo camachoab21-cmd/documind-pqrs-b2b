@@ -9,7 +9,7 @@ cd desktop
 .\start_agent.ps1
 ```
 
-El script crea `desktop/.venv`, instala `pywinauto` y arranca el agente. En el primer arranque genera `desktop/.agent_token`; el backend lo lee automáticamente. No publiques ese archivo ni lo incluyas en un ZIP.
+El script crea `desktop/.venv`, instala `pywinauto` y `opencv-python` y arranca el agente. En el primer arranque genera `desktop/.agent_token`; el backend lo lee automáticamente. No publiques ese archivo ni lo incluyas en un ZIP.
 
 ## Directorios permitidos
 
@@ -28,6 +28,7 @@ Las rutas se validan contra enlaces simbólicos, junctions y escapes del directo
 - `app.list`, `app.open`, `app.focus`, `app.close`: solo Calculadora, Bloc de notas, Explorador, VS Code y Edge. El cierre solo aplica a Calculadora.
 - `files.search`, `files.read`, `files.create`: dentro de los directorios permitidos; creación sin sobrescritura.
 - `ui.inspect`, `ui.invoke`, `ui.set_text`: UI Automation semántica. `ui.set_text` solo escribe en Bloc de notas y verifica el contenido.
+- `camera.capture`: una sola foto, solo con sesión `jt_...` y autorización de un solo uso del gateway. Muestra el indicador «JARVIS: CÁMARA EN USO» con botón Detener y guarda un JPEG nuevo en `%TEMP%\documind-jarvis\camera`. No graba video/audio ni transmite. Sin cámara real u OpenCV, devuelve error.
 
 ## Prueba manual
 

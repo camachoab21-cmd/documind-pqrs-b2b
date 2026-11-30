@@ -304,6 +304,8 @@ def windows():
 TERMINATABLE_APPS = frozenset({"camera", "calculator", "notepad", "edge", "chrome", "firefox"})
 CREATE_NO_WINDOW = 0x08000000
 PROCESS_QUERY_LIMITED = 0x1000
+WM_CLOSE = 0x0010
+INDICATOR_TITLE = "JARVIS:"
 
 
 def process_identity(pid):
@@ -413,6 +415,39 @@ def release_process(app, pid, identity, created_after=0):
 def window_alive(entry):
     handle, app, pid = entry
     return windows().get(handle) == (app, pid)
+
+
+def indicator_alive(handle, pid):
+    """Comprueba que el HWND sigue siendo el indicador visible del agente."""
+    user = dll("user32")
+    is_window = fn(user, "IsWindow", w.BOOL, w.HWND)
+    get_pid = fn(user, "GetWindowThreadProcessId", w.DWORD, w.HWND, ctypes.POINTER(w.DWORD))
+    get_text = fn(user, "GetWindowTextW", ctypes.c_int, w.HWND, w.LPWSTR, ctypes.c_int)
+    if not is_window(int(handle)):
+        return False
+    current = w.DWORD()
+    get_pid(int(handle), ctypes.byref(current))
+    if current.value != int(pid):
+        return False
+    title = ctypes.create_unicode_buffer(256)
+    get_text(int(handle), title, len(title))
+    return title.value.startswith(INDICATOR_TITLE)
+
+
+def close_indicator(handle, pid, identity=None):
+    """Cierra el indicador sin terminar nunca el proceso del agente."""
+    if identity is not None and process_identity(pid) != identity:
+        raise PermissionError("El indicador ya no pertenece al proceso del agente.")
+    if not indicator_alive(handle, pid):
+        return {"estado": "ya cerrada", "handle": handle, "pid": pid}
+    if not fn(dll("user32"), "PostMessageW", w.BOOL, w.HWND, w.UINT, w.WPARAM, w.LPARAM)(
+            int(handle), WM_CLOSE, 0, 0):
+        raise PermissionError("Windows rechazó el cierre del indicador.")
+    for _ in range(20):
+        if not indicator_alive(handle, pid):
+            return {"estado": "cerrada", "handle": handle, "pid": pid}
+        time.sleep(0.1)
+    raise OSError("El indicador de la cámara no se cerró.")
 
 
 def close_window(entry, identity=None, created_after=0, terminate=True):

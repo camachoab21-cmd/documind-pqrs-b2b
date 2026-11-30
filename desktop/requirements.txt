@@ -1,1 +1,2 @@
 pywinauto==0.6.9
+opencv-python>=4.10,<5

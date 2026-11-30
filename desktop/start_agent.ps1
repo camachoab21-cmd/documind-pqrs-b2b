@@ -5,6 +5,11 @@ $python = Join-Path $here '.venv\Scripts\python.exe'
 if (-not (Test-Path $python)) {
   Write-Host 'Creando entorno aislado del agente local...' -ForegroundColor Cyan
   python -m venv (Join-Path $here '.venv')
+}
+
+& $python -c 'import cv2, pywinauto' 2>$null
+if ($LASTEXITCODE -ne 0) {
+  Write-Host 'Instalando dependencias del agente local...' -ForegroundColor Cyan
   & $python -m pip install --disable-pip-version-check -r (Join-Path $here 'requirements.txt')
 }
 
