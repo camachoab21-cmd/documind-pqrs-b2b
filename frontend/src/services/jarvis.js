@@ -20,6 +20,13 @@ export const jarvis = {
   deleteRoutine: (id) => data(api.delete(root + '/routines/' + encodeURIComponent(id), { data: { confirmed: true } })),
   runRoutine: (id) => data(api.post(root + '/routines/' + encodeURIComponent(id) + '/run', { confirmed: true }, { timeout: 95000 })),
   routineHistory: (id, signal) => data(api.get(root + '/routines/' + encodeURIComponent(id) + '/history', { signal })),
+  agentPairing: () => data(api.post(root + '/agent/pairing', {})),
+  agentPair: (body) => data(api.post(root + '/agent/pair', body)),
+  agentDevices: () => data(api.get(root + '/agent/devices')),
+  agentRevoke: (id) => data(api.delete(root + '/agent/devices/' + encodeURIComponent(id))),
+  agentStatus: () => data(api.get(root + '/agent/status')),
+  agentCommand: (body) => data(api.post(root + '/agent/command', body)),
+  agentInstaller: () => api.get(root + '/agent/install.ps1', { responseType: 'blob' }),
 };
 
 export const messageFor = (err) => err?.response?.data?.mensaje || (err?.code === 'ECONNABORTED'

@@ -42,6 +42,15 @@ services:
           property: database
       - key: JWT_SECRET
         generateValue: true
+      # Opcional pero recomendado: HMAC independiente para tokens de dispositivo.
+      # Si no se configura, el backend usa JWT_SECRET (no publiques su valor).
+      - key: AGENT_LINK_SECRET
+        sync: false
+      # Dominio público exacto del frontend; actualizar si se usa dominio propio.
+      - key: FRONTEND_URL
+        value: https://documind-frontend.onrender.com
+      - key: CORS_ORIGINS
+        value: https://documind-frontend.onrender.com
       - key: GEMINI_API_KEY
         sync: false # Configurar en el dashboard de Render
       - key: SMTP_HOST

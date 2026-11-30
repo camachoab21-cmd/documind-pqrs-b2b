@@ -1,7 +1,22 @@
 import { generarContenidoChatGemini, isGeminiConfigured } from '../services/gemini.service.js';
 import { ensure, JarvisError } from './policy.js';
 
-const base = 'http://127.0.0.1:11434';
+// Ollama suele vivir en el mismo host (127.0.0.1:11434). En Docker se permite
+// apuntar a un servicio interno mediante JARVIS_OLLAMA_URL; el valor lo fija el
+// administrador del despliegue, nunca el usuario ni el modelo.
+function ollamaBase() {
+  const porDefecto = 'http://127.0.0.1:11434';
+  const crudo = String(process.env.JARVIS_OLLAMA_URL || '').trim();
+  if (!crudo) return porDefecto;
+  try {
+    const url = new URL(crudo);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return porDefecto;
+    return crudo.replace(/\/$/, '');
+  } catch {
+    return porDefecto;
+  }
+}
+const base = ollamaBase();
 const instructions = [
   'Eres JARVIS, asistente de operaciones de DocuMind.',
   'Responde en español claro y breve.',

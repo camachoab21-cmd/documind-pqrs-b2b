@@ -12,7 +12,7 @@
   --hud-blue: #2167e4;
   --hud-violet: #9b6bff;
   --hud-text: #eef5ff;
-  --hud-muted: #a9c1de;
+  --hud-muted: #bcd2ea;
   --hud-ok: #5ee6a8;
   --hud-warn: #ffc46b;
   --hud-bad: #ff8095;
@@ -51,7 +51,7 @@
   --hud-violet: #c084fc;
   --hud-line: rgba(103, 232, 249, 0.3);
   --hud-text: #f8fbff;
-  --hud-muted: #c3d3e8;
+  --hud-muted: #d3e3f7;
 }
 
 .jarvis-hud::before {

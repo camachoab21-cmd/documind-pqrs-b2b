@@ -47,6 +47,10 @@ services:
       - DB_PASSWORD_FILE=/run/secrets/db_password
       - DB_NAME=pqrs_db
       - JWT_SECRET_FILE=/run/secrets/jwt_secret
+      - AGENT_LINK_SECRET_FILE=/run/secrets/agent_link_secret
+      # Dominio público exacto del frontend; nunca comodines en CORS.
+      - FRONTEND_URL=${FRONTEND_URL:-https://tu-dominio-publico.example}
+      - CORS_ORIGINS=${CORS_ORIGINS:-https://tu-dominio-publico.example}
       - GEMINI_API_KEY_FILE=/run/secrets/gemini_api_key
       - PINECONE_API_KEY_FILE=/run/secrets/pinecone_api_key
       - PINECONE_INDEX=documind
@@ -55,6 +59,7 @@ services:
     secrets:
       - db_password
       - jwt_secret
+      - agent_link_secret
       - gemini_api_key
       - pinecone_api_key
     networks:
@@ -124,6 +129,8 @@ secrets:
     file: ./secrets/db_password.txt
   jwt_secret:
     file: ./secrets/jwt_secret.txt
+  agent_link_secret:
+    file: ./secrets/agent_link_secret.txt
   gemini_api_key:
     file: ./secrets/gemini_api_key.txt
   pinecone_api_key:

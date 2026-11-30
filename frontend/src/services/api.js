@@ -1,7 +1,10 @@
 import axios from 'axios';
 
+// En desarrollo se usa el proxy de Vite (/api). En despliegues donde el
+// frontend y el backend están en dominios distintos, VITE_API_BASE_URL apunta
+// a la API pública y CORS_ORIGINS debe incluir el dominio del frontend.
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, ''),
   headers: {
     'Content-Type': 'application/json',
   },

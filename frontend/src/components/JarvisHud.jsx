@@ -17,7 +17,9 @@ export function HudCore({ stage = 'idle', audioActive = false, busy = false, ste
   const current = error ? 'error' : busy ? 'executing' : stage;
   const active = audioActive || ['listening', 'wake', 'speaking'].includes(current) || busy;
   const completed = steps.filter((item) => item.status === 'completed').length;
-  const progress = steps.length ? Math.round((completed / steps.length) * 100) : busy ? 12 : 100;
+  // En reposo no hay operación: mostrar 100 % sugería falsamente que algo terminó.
+  const progress = steps.length ? Math.round((completed / steps.length) * 100) : busy ? 12 : 0;
+  const sinOperacion = !steps.length && !busy;
   const energia = active ? Math.max(0.12, Math.min(1, Number(level) || 0.16)) : 0.06;
   const estado = error ? 'error' : busy ? 'executing' : current;
   return (
@@ -50,12 +52,14 @@ export function HudCore({ stage = 'idle', audioActive = false, busy = false, ste
       <div className="grid w-full gap-3 lg:w-[340px]">
         <div className="jarvis-hud-panel p-3">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="jarvis-hud-label">Progreso de operación</span>
-            <span className="jarvis-hud-value font-semibold">{progress}%</span>
+            <span className="jarvis-hud-label">{sinOperacion ? 'Estado de operación' : 'Progreso de operación'}</span>
+            <span className="jarvis-hud-value font-semibold">{sinOperacion ? 'En espera' : `${progress}%`}</span>
           </div>
-          <div className={`jarvis-meter mt-2 ${busy && !steps.length ? 'indeterminate' : ''}`}>
-            <span style={{ width: `${progress}%` }} />
-          </div>
+          {steps.length || busy ? (
+            <div className={`jarvis-meter mt-2 ${busy && !steps.length ? 'indeterminate' : ''}`}>
+              <span style={{ width: `${progress}%` }} />
+            </div>
+          ) : null}
           <div className="mt-2 flex flex-wrap gap-1.5">
             {steps.length ? steps.slice(0, 6).map((step, index) => (
               <span key={`${step.id}-${index}`} className="jarvis-tool-chip" title={step.status}>
@@ -91,7 +95,7 @@ function gb(bytes) {
 
 export function TelemetryStrip({ telemetry, available, detail }) {
   const cards = [
-    { label: 'CPU', value: telemetry?.cpu ? String(telemetry.cpu).slice(0, 26) : '—', icon: Cpu },
+    { label: 'CPU', value: telemetry?.cpu ? String(telemetry.cpu) : '—', icon: Cpu },
     { label: 'RAM libre', value: telemetry ? `${gb(telemetry.ram_disponible_bytes)} / ${gb(telemetry.ram_total_bytes)}` : '—', icon: MemoryStick },
     { label: 'Disco', value: telemetry ? gb(telemetry.disco_sistema_libre_bytes) : '—', icon: HardDrive },
     { label: 'Batería', value: telemetry?.bateria_porcentaje == null ? '—' : `${telemetry.bateria_porcentaje}%`, icon: Activity },
@@ -107,7 +111,7 @@ export function TelemetryStrip({ telemetry, available, detail }) {
             <span className="flex items-center gap-1"><Icon className="jarvis-core-status-icon h-3 w-3" aria-hidden="true" /> {label}</span>
             <span className={available ? 'jarvis-state-ok' : 'jarvis-state-bad'} aria-label={available ? 'Disponible' : 'No disponible'}>●</span>
           </p>
-          <p className="jarvis-hud-value mt-1 truncate text-xs font-semibold" title={value}>{available ? value : detail || 'Agente no disponible'}</p>
+          <p className="jarvis-hud-value mt-1 break-words text-xs font-semibold leading-tight" title={available ? value : detail || 'Agente no disponible'}>{available ? value : detail || 'Agente no disponible'}</p>
           {index === 1 ? <div className="jarvis-meter mt-2"><span style={{ width: `${ramPct}%` }} /></div> : null}
         </div>
       ))}

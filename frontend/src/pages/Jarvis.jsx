@@ -45,6 +45,7 @@ import {
 import { jarvis, messageFor } from '../services/jarvis';
 import useJarvisVoice from '../components/useJarvisVoice';
 import { HudCore, PipelineTimeline, RadioBadge, TelemetryStrip } from '../components/JarvisHud';
+import JarvisAgentPanel from '../components/JarvisAgentPanel';
 import { useAuth } from '../context/AuthContext';
 
 const DEFAULT_PREFS = {
@@ -525,15 +526,19 @@ export default function Jarvis() {
               <Pause className="h-4 w-4" /> Cancelar
             </button>
           ) : null}
-          {emergency ? (
-            <button type="button" onClick={resume} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white">
-              <Play className="h-4 w-4" /> Restablecer
-            </button>
-          ) : (
-            <button type="button" onClick={emergencyStop} className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-3 py-2 text-xs font-semibold text-white">
-              <Square className="h-4 w-4" /> Parada de emergencia
-            </button>
-          )}
+          {/* Control crítico separado de las acciones de voz por una regla y un anillo. */}
+          <span className="flex items-center border-l border-[var(--color-border)] pl-3">
+            {emergency ? (
+              <button type="button" onClick={resume} className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white ring-2 ring-emerald-300/30">
+                <Play className="h-4 w-4" /> Restablecer
+              </button>
+            ) : (
+              <button type="button" onClick={emergencyStop} title="Cancela las operaciones compatibles y bloquea nuevas ejecuciones."
+                className="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-3 py-2 text-xs font-semibold text-white ring-2 ring-rose-300/30">
+                <Square className="h-4 w-4" /> Parada de emergencia
+              </button>
+            )}
+          </span>
         </div>
       </header>
 
@@ -683,6 +688,7 @@ export default function Jarvis() {
               ['tools', 'Herramientas', Terminal],
               ['routines', 'Rutinas', Clock],
               ['history', 'Historial', History],
+              ['agent', 'Mi PC', Monitor],
               ['settings', 'Ajustes', Settings],
             ].map(([id, label, Icon]) => (
               <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
@@ -833,6 +839,8 @@ export default function Jarvis() {
                 ))}
               </div>
             ) : null}
+
+            {tab === 'agent' ? <JarvisAgentPanel /> : null}
 
             {tab === 'settings' ? (
               <div className="space-y-3 text-xs">

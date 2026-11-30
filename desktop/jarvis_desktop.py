@@ -6,6 +6,7 @@ arbitrarias: cada operación se valida contra listas y directorios permitidos.
 """
 from __future__ import annotations
 
+import argparse
 import atexit
 import base64
 import hashlib
@@ -17,6 +18,8 @@ import re
 import secrets
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
@@ -33,6 +36,11 @@ ALLOWED_ORIGINS = {
     "http://localhost:5173", "http://127.0.0.1:5173",
     "http://localhost:3000", "http://127.0.0.1:3000",
 }
+# Orígenes adicionales del despliegue publicado (HTTPS no puede llamar loopback
+# por contenido mixto; en ese caso se usa el canal saliente --cloud-url).
+for _origin in os.environ.get("JARVIS_ALLOWED_ORIGINS", "").split(","):
+    if _origin.strip() and _origin.strip().startswith(("http://", "https://")):
+        ALLOWED_ORIGINS.add(_origin.strip().rstrip("/"))
 TOKEN_FILE = Path(__file__).with_name(".agent_token")
 RATE_LOCK = threading.Lock()
 RATE_STATE = {"window": 0, "count": 0}
@@ -711,7 +719,71 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"ok": False, "error": f"Error del agente: {type(error).__name__}"})
 
 
+# Operaciones permitidas cuando la orden proviene del gateway publicado.
+# Las acciones sensibles (cámara, escritura de archivos, UI Automation con
+# set_text) permanecen disponibles solo en el canal local autenticado.
+CLOUD_TOOLS = {
+    "system.status", "app.list", "app.open", "app.focus", "files.search", "ui.inspect",
+}
+
+
+def _cloud_request(base: str, path: str, token: str, method: str = "GET", payload=None, timeout: int = 25):
+    url = base.rstrip("/") + path
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    request = urllib.request.Request(url, data=data, method=method, headers={
+        "Authorization": "Bearer " + token,
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": "DocumindJarvisAgent/1.0",
+    })
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        body = response.read(2 * 1024 * 1024)
+    return json.loads(body.decode("utf-8")) if body else {}
+
+
+def cloud_worker(api_base: str, token: str, poll_seconds: int = 2):
+    """Canal saliente: el agente consulta al gateway; nunca abre puertos."""
+    while True:
+        try:
+            respuesta = _cloud_request(api_base, "/api/jarvis/agent/device/queue", token)
+            comando = respuesta.get("comando")
+            if not comando:
+                time.sleep(max(1, min(30, poll_seconds)))
+                continue
+            tool = comando.get("tool")
+            args = comando.get("args") or {}
+            estado = "failed"
+            resultado = {"error": "Herramienta no permitida en el canal publicado."}
+            if tool in CLOUD_TOOLS and isinstance(args, dict):
+                try:
+                    resultado = {"result": TOOLS[tool](args)}
+                    estado = "completed"
+                except Exception as error:  # se reporta sin exponer trazas al modelo
+                    resultado = {"error": f"{type(error).__name__}: {error}"}
+            try:
+                _cloud_request(api_base, f"/api/jarvis/agent/device/queue/{comando['id']}/result",
+                               token, "POST", {"status": estado, "result": resultado})
+            except Exception:
+                pass
+        except urllib.error.HTTPError as error:
+            if error.code in (401, 403):
+                # Token revocado o dispositivo desvinculado: detener el canal.
+                print("JARVIS: acceso revocado; el canal saliente se detuvo.")
+                return
+            time.sleep(5)
+        except Exception:
+            time.sleep(5)
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Agente local de JARVIS para Windows")
+    parser.add_argument("--cloud-url", default=os.environ.get("JARVIS_CLOUD_URL", ""),
+                        help="Base pública de la API (ej. https://mi-app.example.com/api).")
+    parser.add_argument("--token", default=os.environ.get("JARVIS_AGENT_TOKEN", ""),
+                        help="Token de dispositivo entregado al vincular la cuenta.")
+    parser.add_argument("--poll-seconds", type=int, default=2)
+    args = parser.parse_args()
+
     roots = allowed_roots()
     atexit.register(cleanup_all_sessions)
     threading.Thread(target=session_sweeper, name="jarvis-session-sweeper", daemon=True).start()
@@ -723,7 +795,14 @@ def main():
         print(f"  - {root}")
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     try:
-        server.serve_forever()
+        if args.cloud_url and args.token:
+            # El servicio local sigue disponible solo en loopback; las órdenes
+            # remotas llegan por HTTPS saliente con token de dispositivo.
+            threading.Thread(target=server.serve_forever, name="jarvis-local", daemon=True).start()
+            print(f"Canal seguro conectado a {args.cloud_url}")
+            cloud_worker(args.cloud_url, args.token, args.poll_seconds)
+        else:
+            server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:

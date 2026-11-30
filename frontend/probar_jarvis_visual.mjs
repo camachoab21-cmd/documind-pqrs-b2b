@@ -20,8 +20,12 @@ const api = process.env.BACKEND_URL || 'http://127.0.0.1:5000';
 const edge = process.env.EDGE_PATH || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const email = process.env.JARVIS_TEST_EMAIL || 'jarvis.prueba@documind.test';
 const password = process.env.JARVIS_TEST_PASSWORD;
-if (!password) {
-  console.error('Defina JARVIS_TEST_PASSWORD antes de ejecutar la prueba visual.');
+// Alternativa para entornos aislados: inyectar un JWT real firmado con el
+// secreto local, sin pedir la contraseña ni modificar cuentas.
+const tokenInicial = process.env.JARVIS_TEST_TOKEN || '';
+const usuarioInicial = process.env.JARVIS_TEST_USER || '';
+if (!password && !tokenInicial) {
+  console.error('Defina JARVIS_TEST_PASSWORD o JARVIS_TEST_TOKEN antes de ejecutar la prueba visual.');
   process.exit(1);
 }
 const session = `jt_${crypto.randomBytes(8).toString('hex')}`;
@@ -169,12 +173,19 @@ async function injectSession(page) {
 }
 
 async function main() {
-  const login = await fetch(api + '/api/auth/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  const auth = await login.json();
+  let auth;
+  if (tokenInicial) {
+    const usuario = usuarioInicial ? JSON.parse(usuarioInicial)
+      : { id: 1, nombre: 'Usuario de verificación', email, rol: 'ADMIN' };
+    auth = { token: tokenInicial, usuario };
+  } else {
+    const login = await fetch(api + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    });
+    auth = await login.json();
+  }
   if (!auth.token) throw new Error('No se pudo iniciar sesión para la prueba visual.');
   token = auth.token;
 

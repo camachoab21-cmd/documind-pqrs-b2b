@@ -22,6 +22,7 @@ import automationRoutes from './routes/automation.routes.js';
 import webhookRoutes from './routes/webhook.routes.js';
 import visionRoutes from './routes/vision.routes.js';
 import jarvisRoutes from './routes/jarvis.routes.js';
+import jarvisAgentRoutes from './routes/jarvisAgent.routes.js';
 import {
   warmupGeminiRAG,
   getActiveModel,
@@ -101,6 +102,9 @@ app.use('/api/logs', logsRoutes);
 app.use('/api/pqrs', pqrsRoutes);
 app.use('/api/automation', automationRoutes);
 app.use('/api/vision', visionRoutes);
+// El agente vinculado debe montarse antes de /api/jarvis para que sus rutas
+// de dispositivo no sean interceptadas por el middleware JWT de la interfaz.
+app.use('/api/jarvis/agent', jarvisAgentRoutes);
 app.use('/api/jarvis', jarvisRoutes);
 
 // ─── Emulación Nativa de Webhooks n8n (Ruta A) ──────────────────────────────
