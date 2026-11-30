@@ -19,13 +19,13 @@ Esta guía detalla los pasos para poner en marcha el sistema en plataformas **10
 
 ## 2. Credenciales de Prueba para el Docente / Evaluador
 
-El aplicativo cuenta con Control de Acceso Basado en Roles (**RBAC**) y roles diferenciados:
+El aplicativo cuenta con Control de Acceso Basado en Roles (**RBAC**) y roles diferenciados. **Las contraseñas de demostración no se versionan**: se entregan por canal privado o se leen de variables de entorno locales. Este documento solo describe los roles y permisos.
 
 | Rol de Usuario | Correo Electrónico | Contraseña de Prueba | Permisos y Pantallas Disponibles |
 |---|---|---|---|
-| **Administrador General (TI)** | `admin@documind.com` | `Admin123*` | Control total del sistema, Dashboard de TI, métricas de hardware/logs, auditoría transaccional de IA (`pqrs_logs_ejecuciones`) y administración de repositorios. |
-| **Agente Operativo (Soporte)** | `agente@documind.com` | `Agente123*` | Workspace de gestión PQRS, reasignación de tickets, actualización de estados, cálculo dinámico de SLAs y visor de comprobantes. |
-| **Analista Departamental** | `diana.legal@documind.com` | `Legal123*` | Chatbot RAG Inteligente, consulta multimodal de evidencias y formularios, ingesta documental y comparación de contratos. |
+| **Administrador General (TI)** | (correo de demostración) | Privada / entorno local | Control total del sistema, Dashboard de TI, métricas de hardware/logs, auditoría transaccional de IA (`pqrs_logs_ejecuciones`) y administración de repositorios. |
+| **Agente Operativo (Soporte)** | (correo de demostración) | Privada / entorno local | Workspace de gestión PQRS, reasignación de tickets, actualización de estados, cálculo dinámico de SLAs y visor de comprobantes. |
+| **Analista Departamental** | (correo de demostración) | Privada / entorno local | Chatbot RAG Inteligente, consulta multimodal de evidencias y formularios, ingesta documental y comparación de contratos. |
 | **Ciudadano / Solicitante** | *Acceso Público Anónimo* | *No requiere login* | Acceso libre a Radicación Web (`/radicar`), Digitalización con Cámara/Celular (`/vision`) y Consulta por Doble Factor (Radicado + Tracking Token). |
 
 ---
@@ -115,7 +115,7 @@ Esta alternativa distribuye la carga entre los mejores proveedores gratuitos:
    DB_PASSWORD=tu_password_supabase
    DB_NAME=postgres
    DB_SSL=true
-   JWT_SECRET=secreto_seguro_documind_uts_2026
+   JWT_SECRET=reemplazar_clave_aleatoria_larga_y_unica
    GEMINI_API_KEY=AIzaSy...
    ```
 3. URL resultante: `https://tu-backend.onrender.com`.

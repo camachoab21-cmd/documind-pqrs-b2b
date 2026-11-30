@@ -3,7 +3,7 @@
 ## 1. Levantar la aplicación
 
 ```bat
-cd C:\Users\camac\.codex\worktrees\documind-jarvis\Documind-PQRS-B2B
+cd <ruta-del-repositorio>
 02_INICIAR_DOCUMIND_JARVIS.bat
 04_DIAGNOSTICO.bat
 ```
@@ -14,13 +14,18 @@ Puertos: frontend `5173`, backend `5000`, agente `8765`, Ollama `11434`, Postgre
 
 ## 2. Ingresar (credenciales rápidas del formulario)
 
+Las contraseñas de demostración **no se versionan**: se entregan al presentador
+por canal privado o se leen de las variables de entorno locales del equipo de
+pruebas (`JARVIS_DEMO_USERS_JSON` / `JARVIS_DEMO_PASSWORD`). No las pegue en
+documentación, capturas ni chat.
+
 | Rol | Correo | Contraseña | Aterrizaje |
 |---|---|---|---|
-| Admin Global | `admin@documind.com` | `Admin2026*!` | `/dashboard` |
-| Supervisor | `andrea.silva@techflow.co` | `SupervisorSoporte2026*` | `/pqrs` |
-| Agente Facturación | `carlos.restrepo@techflow.co` | `AgenteFacturacion2026*` | `/pqrs` |
-| Agente Calidad | `valeria.gomez@techflow.co` | `AgenteCalidad2026*` | `/pqrs` |
-| Legal | `diana.legal@documind.com` | `Legal2026*!` | `/ingesta` |
+| Admin Global | (correo de demostración) | Privada / entorno local | `/dashboard` |
+| Supervisor | (correo de demostración) | Privada / entorno local | `/pqrs` |
+| Agente Facturación | (correo de demostración) | Privada / entorno local | `/pqrs` |
+| Agente Calidad | (correo de demostración) | Privada / entorno local | `/pqrs` |
+| Legal | (correo de demostración) | Privada / entorno local | `/ingesta` |
 
 ## 3. Recorrido JARVIS (texto real)
 
@@ -36,7 +41,8 @@ Puertos: frontend `5173`, backend `5000`, agente `8765`, Ollama `11434`, Postgre
 
 - `node frontend/verificar_cinco_roles.mjs` con `JARVIS_DEMO_USERS_JSON` → 24/24.
 - `node frontend/verificar_recuperacion_ui.mjs` con `JARVIS_DEMO_PASSWORD` → 5/5.
-- `node frontend/probar_jarvis_visual.mjs` → 51/51, capturas en `%TEMP%\opencode\jarvis-ui`.
+- `node frontend/probar_jarvis_visual.mjs` → 51/51, capturas en `%TEMP%\opencode\jarvis-ui-rediseno`; revisadas con Gemini en `docs/JARVIS_ANALISIS_CAPTURAS.md`.
+- `node backend/scripts/verificar_agente_link.mjs` con backend aislado en `:5002` → 18/18 del emparejamiento seguro.
 - `node frontend/verificar_camara.mjs` → 7/7 con foto real; `node frontend/verificar_rutinas.mjs` → 8/8.
 - Backend: `cd backend && npm test -- --runInBand` → 157/157.
 
