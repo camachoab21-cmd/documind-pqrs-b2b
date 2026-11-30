@@ -8,6 +8,7 @@ import {
   AppWindow,
   Bot,
   BrainCircuit,
+  Camera,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -718,7 +719,8 @@ export default function Jarvis() {
                     <li>· Consulta PQRS, SLA y documentos autorizados.</li>
                     <li>· Búsqueda pública y navegador aislado con confirmación.</li>
                     <li>· Monitorización real de CPU, RAM, disco y batería.</li>
-                    <li>· Apertura de apps permitidas sin acceso a dispositivos sensibles.</li>
+                    <li>· Apertura de apps permitidas sin activar dispositivos sensibles.</li>
+                    <li>· Una foto con cámara local solo con confirmación e indicador visible.</li>
                     <li>· Archivos, UI Automation y rutinas con auditoría.</li>
                   </ul>
                   <p className="mt-2 text-[10px] text-[var(--color-text-subtle)]">{status?.tools?.length || 0} herramientas registradas · {status?.pendingConfirmations ?? 0} confirmaciones pendientes.</p>
@@ -733,6 +735,7 @@ export default function Jarvis() {
                   <button type="button" disabled={toolBusy} onClick={() => runTool('desktop.app.open', { app: 'calculator' })} className="rounded-lg border border-[var(--color-border)] p-2 text-left text-xs font-semibold hover:border-[var(--color-accent)]"><AppWindow className="mb-1 h-4 w-4 text-[var(--color-accent)]" /> Abrir Calculadora</button>
                   <button type="button" disabled={toolBusy} onClick={() => runTool('desktop.ui.inspect', { app: 'notepad' })} className="rounded-lg border border-[var(--color-border)] p-2 text-left text-xs font-semibold hover:border-[var(--color-accent)]"><Monitor className="mb-1 h-4 w-4 text-[var(--color-accent)]" /> Inspeccionar Bloc</button>
                   <button type="button" disabled={toolBusy} onClick={() => runTool('desktop.files.search', { query: toolForm.query || 'informe', directory: toolForm.directory || undefined })} className="rounded-lg border border-[var(--color-border)] p-2 text-left text-xs font-semibold hover:border-[var(--color-accent)]"><FolderOpen className="mb-1 h-4 w-4 text-[var(--color-accent)]" /> Buscar archivos</button>
+                  <button type="button" disabled={toolBusy} onClick={() => runTool('camera.capture', {})} className="rounded-lg border border-amber-500/40 p-2 text-left text-xs font-semibold text-amber-600 hover:border-[var(--color-accent)] dark:text-amber-300"><Camera className="mb-1 h-4 w-4" /> Tomar foto (confirmar)</button>
                 </div>
 
                 <div className="space-y-2 rounded-xl border border-[var(--color-border)] p-3">

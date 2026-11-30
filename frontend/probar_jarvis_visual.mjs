@@ -277,8 +277,18 @@ async function runE2E(auth) {
 
     await submit('Abre la cámara');
     await waitLastMessage('Solo se abrió la aplicación');
+    const afterOpen = await page.evaluate(() => document.body.innerText);
     check('A11 lenguaje natural abre la Cámara sin capturar dispositivo',
-      /Abrir aplicación autorizada|desktop\.app\.open/.test(await page.evaluate(() => document.body.innerText)));
+      /Abrir aplicación autorizada|desktop\.app\.open/.test(afterOpen) && !/Foto capturada|CÁMARA EN USO/.test(afterOpen));
+
+    await submit('toma una foto');
+    await waitText('Confirmación requerida');
+    check('A11 la captura de cámara exige confirmación explícita',
+      /Capturar una foto con la cámara local/.test(await page.evaluate(() => document.body.innerText)));
+    await clickButton('Rechazar');
+    await waitText('Acción rechazada');
+    check('A11 rechazar la captura no activa el sensor',
+      !/Foto capturada|CÁMARA EN USO/.test(await page.evaluate(() => document.body.innerText)));
 
     await clickButton('Límites de privacidad');
     await waitLastMessage('No puedo activar el sensor');
