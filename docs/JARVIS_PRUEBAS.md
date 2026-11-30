@@ -12,7 +12,7 @@ Fecha de la última ejecución: 2026-11-29. Rama: `codex/documind-jarvis`. Base 
 | **Interfaz real** | Edge con perfil temporal explícito; la API se redirige al backend aislado interceptando XHR (axios) y `fetch`, y se inyecta la etiqueta de sesión antes de montar React. 3 temas × 3 resoluciones más un recorrido E2E de lenguaje natural, confirmaciones, botones, parada de emergencia y navegación. | 49/49 comprobaciones; capturas en `%TEMP%\opencode\jarvis-ui`. |
 | **Limpieza de recursos (A41)** | Cada script usa una etiqueta `jt_[0-9a-f]{8,32}`. El agente registra PID, HWND, FILETIME de creación, perfiles y archivos; cierra y libera solo recursos verificados como propios. El cierre se ejecuta en `finally` y ante errores, cancelaciones o señales; hay respaldo por TTL. | 0 ventanas vivas, 0 procesos huérfanos, 0 perfiles y 0 archivos temporales tras las tres verificaciones; inventario posterior sin CalculatorApp, Notepad ni WindowsCamera. |
 | **Selección de herramientas por HTTP** | `/api/jarvis/run` con JWT real: saludos, capacidades, apertura de cámara, rechazo de grabación/captura, estado del sistema, PQRS, documentos, búsqueda pública e instrucción ambigua. | 17 herramientas expuestas; la cámara abre la app sin activar el sensor; grabar o fotografiar se rechaza explícitamente. |
-| **Recuperación de servicios y login real** | `02_INICIAR_DOCUMIND_JARVIS.bat` contra servicios parcialmente caídos; API y formulario reales en Edge headless con perfil temporal. CORS con lista cerrada y redirección por rol corregidas. | `Diagnosticar` ve 4 PID propios; `verificar_recuperacion_ui.mjs` 5/5 con `JARVIS_DEMO_PASSWORD` desde entorno; `/api/health` y proxy `:5173/api/health` responden. |
+| **Recuperación de servicios y login real** | `02_INICIAR_DOCUMIND_JARVIS.bat` contra servicios parcialmente caídos; API y formulario reales en Edge headless con perfil temporal. CORS con lista cerrada y redirección por rol corregidas. | `Diagnosticar` ve los PID propios; `verificar_recuperacion_ui.mjs` 5/5; `verificar_cinco_roles.mjs` 24/24 con los cinco roles del selector rápido; `/api/health` y proxy `:5173/api/health` responden. |
 | **Compilación** | `npm run build` en `frontend`, ejecutado de nuevo tras las correcciones de CORS y redirección. | 1841 módulos; `Jarvis` CSS 5,01 kB / JS 53,03 kB; `index` CSS 73,12 kB / JS 640,77 kB. Solo advertencia de chunk >500 kB. |
 | **No ejecutado / pendiente** | Requiere credenciales o consentimiento que no están disponibles. | Gemini nube sin `GEMINI_API_KEY`; micrófono/voz interactiva; Docker daemon; PostgreSQL productivo. |
 
@@ -59,9 +59,12 @@ Recuperación y login real contra los servicios ya levantados (sin credenciales 
 set JARVIS_DEMO_EMAIL=admin@documind.com
 set JARVIS_DEMO_PASSWORD=<credencial-demo-de-la-BD-aislada>
 node frontend\verificar_recuperacion_ui.mjs
+
+set JARVIS_DEMO_USERS_JSON=<JSON-con-los-cinco-usuarios>
+node frontend\verificar_cinco_roles.mjs
 ```
 
-El perfil temporal `jarvis-recuperacion-*` se elimina en `finally`. `backend\.env` con la BD aislada en `:55432` y `JWT_SECRET` aleatorio es local y está gitignored; no se publica.
+El perfil temporal `jarvis-recuperacion-*` y `jarvis-roles-*` se elimina en `finally`. `backend\.env` con la BD aislada en `:55432` y `JWT_SECRET` aleatorio es local y está gitignored; no se publica.
 
 Para la verificación se iniciaron instancias paralelas propias: backend en `5002` con `JARVIS_DESKTOP_URL=http://127.0.0.1:8766` y agente en `8766` con el intérprete `desktop/.venv` (que contiene `pywinauto`). Ambas se detuvieron al terminar; los servicios preexistentes quedaron intactos. Las credenciales de prueba se cambiaron solo en PostgreSQL aislado y no se versionaron.
 

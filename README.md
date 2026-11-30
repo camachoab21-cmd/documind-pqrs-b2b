@@ -41,23 +41,21 @@ CORS del backend queda limitado a una lista cerrada (`localhost`/`127.0.0.1` en 
 
 ### Credenciales de Evaluación
 
-**Entorno aislado de recuperación (`:55432`), verificado por API y por formulario real:**
+**Entorno aislado de recuperación (`:55432`). Las cinco credenciales rápidas del formulario de login están sincronizadas con la BD y verificadas una por una en navegador real (24/24 comprobaciones):**
 
-| Rol / Perfil | Correo / Usuario | Contraseña de Prueba | Acceso |
+| Rol / Perfil | Correo / Usuario | Contraseña de Prueba | Aterrizaje |
 |---|---|---|---|
-| **Administrador Global** | `admin@documind.com` | `Demo.DocuMind.2026!` | Plataforma completa + Dashboard TI (aterriza en `/dashboard`) |
-| **Prueba JARVIS** | `jarvis.prueba@documind.test` | `Demo.DocuMind.2026!` | JARVIS y herramientas autorizadas |
+| **Administrador Global** (`ADMIN`) | `admin@documind.com` | `Admin2026*!` | `/dashboard` |
+| **Supervisor Soporte** (`SUPERVISOR`) | `andrea.silva@techflow.co` | `SupervisorSoporte2026*` | `/pqrs` |
+| **Agente Facturación** (`AGENTE`) | `carlos.restrepo@techflow.co` | `AgenteFacturacion2026*` | `/pqrs` |
+| **Agente Calidad** (`AGENTE`) | `valeria.gomez@techflow.co` | `AgenteCalidad2026*` | `/pqrs` |
+| **Auditoría Legal** (`LEGAL`) | `diana.legal@documind.com` | `Legal2026*!` | `/ingesta` |
 
-Las credenciales históricas siguientes corresponden a documentación previa y **no fueron verificadas** en la base aislada; no deben usarse para dar por buena una sesión:
+Los cuatro roles no administradores reciben «Acceso Denegado» al intentar `/dashboard`; `JARVIS` es accesible para los cinco. Solo se actualizaron hashes bcrypt en la base aislada; la autenticación, el RBAC y la BD de `:5432` quedaron intactos.
 
-| Rol / Perfil | Correo / Usuario | Contraseña documentada (sin verificar en `:55432`) |
-|---|---|---|
-| Administrador Docente | `wilson.admin@documind.com` | `admin2026*!` |
-| Agente Soporte | `agente@documind.com` | `agente2026*!` |
-| Legal / Financiero | `diana.legal@documind.com` / `carlos.financiero@documind.com` | `legal2026*!` / `admin2026*!` |
-| Supervisor Workspace (`index.html` / Simulador) | `andrea.silva` (`andrea.silva@techflow.co`) | `SupervisorSoporte2026*` |
+Dos cuentas técnicas adicionales de la BD aislada (`wilson.admin@documind.com`, `jarvis.prueba@documind.test`, ambas `ADMIN`) no forman parte del selector rápido y no fueron certificadas en esta entrega.
 
-El script `frontend\verificar_recuperacion_ui.mjs` no contiene credenciales: exige `JARVIS_DEMO_PASSWORD` (y opcionalmente `JARVIS_DEMO_EMAIL`, `FRONTEND_URL`) desde el entorno.
+Los scripts de verificación no contienen credenciales: `frontend\verificar_recuperacion_ui.mjs` exige `JARVIS_DEMO_PASSWORD` y `frontend\verificar_cinco_roles.mjs` exige `JARVIS_DEMO_USERS_JSON` desde el entorno.
 
 ---
 

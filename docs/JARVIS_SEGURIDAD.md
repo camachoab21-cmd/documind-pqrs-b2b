@@ -56,7 +56,7 @@ El historial, los documentos, las páginas web y los resultados de herramientas 
 - Agente local: 36/36 comprobaciones reales, incluidos traversal rechazado, health sin token 401 / con token 200 y cierre verificado por HWND + PID + ruta + FILETIME (A41).
 - UI/E2E real: 49/49 comprobaciones en Edge con perfil temporal, etiqueta `jt_…` inyectada en XHR y `fetch`, temas y viewports verificados, cierre de páginas/contextos/navegador en `finally`.
 - Browser Use: URLs internas y loopback bloqueadas.
-- Recuperación real: 5/5 comprobaciones de API, login por formulario, aterrizaje `ADMIN → /dashboard`, JARVIS y telemetría; credencial demo solo en la BD aislada, sin cambios en producción ni debilitamiento de bcrypt/RBAC.
+- Recuperación real: 5/5 comprobaciones de API, login por formulario, aterrizaje `ADMIN → /dashboard`, JARVIS y telemetría; 24/24 comprobaciones de los cinco roles (login, `/api/auth/me`, aterrizaje y rechazo de `/dashboard` para no administradores). Credenciales solo en la BD aislada, sin cambios en producción ni debilitamiento de bcrypt/RBAC.
 - Limpieza final del entorno de pruebas: 0 ventanas de navegador de prueba, 0 perfiles temporales `jarvis-recuperacion-*`, 0 scripts temporales de base de datos y servicios propios en escucha (backend `5000`, frontend `5173`, agente `8765`, Ollama `11434`, PostgreSQL aislado `55432`). Las ventanas de ChatGPT, ATENA/Brave, OpenCode, el teclado en pantalla y los documentos personales no se cerraron.
 
 No se ha realizado una auditoría externa de penetración; estos resultados son verificaciones internas reproducibles, no una certificación.
