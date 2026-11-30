@@ -110,7 +110,7 @@ Las comprobaciones de lenguaje natural se repitieron con un script temporal no v
 | A32 | Plan con pasos verificables | Integración real y UI: `/run` devolvió pasos con estado, duración y línea de tiempo | PASS real |
 | A33 | Interfaz con estados y voces | UI real: HUD animado, telemetría, línea de tiempo, 35 botones y estados visibles | PASS real |
 | A34 | Temas y diseño responsivo | Edge: 3 temas × 3 resoluciones, 0 px de desbordamiento y sin errores de consola, más recorrido E2E | PASS real 49/49 |
-| A35 | Voz y micrófono | Web Speech API implementada; requiere prueba interactiva con micrófono | PENDIENTE entorno |
+| A35 | Voz y micrófono | Edge real: reconocimiento y síntesis disponibles, 3 voces `es-ES` locales, controles «Dictar» y «Palabra JARVIS» habilitados, `speak()` inicia síntesis real. Falta solo el micrófono físico del usuario | PASS parcial (5/5 sin micrófono físico) |
 | A36 | Sin secretos versionados | Revisión de `.gitignore`, diagnóstico sin valores, suite `secrets.test.js` | PASS aislado |
 | A37 | Auditoría persistida | Integración real: `/api/jarvis/audit` con eventos | PASS real |
 | A38 | Rechazo de traversal y rutas peligrosas | Agente y servidor: rutas fuera de allowlist rechazadas | PASS real |
@@ -122,8 +122,9 @@ Nota de verificación final: Alt+Tab en Windows 11 muestra cada pestaña de Chro
 
 ## 4. Limitaciones verificadas
 
-- Sin `GEMINI_API_KEY` no se ha ejecutado inferencia Gemini real. Se comprobó que la ausencia se informa con 503 y consentimiento previo; no se simula respuesta.
-- La voz depende de Web Speech API y permiso de micrófono; no se certificó en navegadores distintos de Edge ni con micrófono interactivo.
+- Sin `GEMINI_API_KEY` no se ha ejecutado inferencia Gemini real. Se comprobó que la ausencia se informa con 503 y consentimiento previo; no se simula respuesta. La clave se configura localmente con `scripts\configurar_gemini.ps1` (entrada oculta o `-DesdeEntorno` con `GEMINI_API_KEY_LOCAL`), sin imprimirla ni versionarla; requiere reinicio del backend.
+- La voz usa Web Speech API: en Edge real se verificaron reconocimiento, síntesis, voces `es-ES` locales, controles y `speak()`. La dictación efectiva depende del micrófono físico y su permiso; no se certificó en navegadores distintos de Edge.
+- `frontend\verificar_rutinas.mjs` verifica 8/8 el ciclo multi-paso real: crear, rechazo sin confirmar (409), ejecutar con `confirmed: true`, historial, rechazo de borrado sin confirmar, borrado y limpieza; exige `JARVIS_DEMO_PASSWORD` por entorno.
 - Abrir la Cámara de Windows está verificado; activar el sensor, tomar fotografías, grabar pantalla o video, escuchar el micrófono y transmitir imágenes no están implementados ni autorizados, y se responden con un rechazo explícito.
 - La paleta del HUD se derivó por análisis programático de `docs/referencias-jarvis/`; esa carpeta permanece sin seguimiento Git y sus imágenes no se publican en el repositorio.
 - Docker daemon no estuvo disponible; la base de pruebas fue PostgreSQL aislado local, no un contenedor ni producción.
