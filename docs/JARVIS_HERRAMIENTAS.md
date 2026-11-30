@@ -1,6 +1,6 @@
 # JARVIS — Catálogo de herramientas y contratos
 
-Este catálogo describe las 17 herramientas realmente registradas en `backend/jarvis/tools.js`. El modelo no puede inventar herramientas ni ejecutar código: solo propone un `id` y argumentos que se validan en el servidor antes de cualquier efecto.
+Este catálogo describe las 18 herramientas realmente registradas en `backend/jarvis/tools.js`. El modelo no puede inventar herramientas ni ejecutar código: solo propone un `id` y argumentos que se validan en el servidor antes de cualquier efecto.
 
 ## 1. Registro y riesgo
 
@@ -14,6 +14,7 @@ Este catálogo describe las 17 herramientas realmente registradas en `backend/ja
 | `chat` | Conversar | `read` | No | `text` | Ollama local o Gemini con consentimiento explícito; sin proveedor, mensaje honesto. |
 | `desktop.system.status` | Estado del computador | `read` | No | — | CPU, RAM, disco y batería del agente local. |
 | `desktop.app.open` | Abrir aplicación autorizada | `action` | No | `app` | Lista cerrada de aplicaciones del agente local. No activa sensores ni captura contenido. |
+| `camera.capture` | Capturar una foto con la cámara local | `sensitive` | **Sí** | — | Una sola imagen con el primer índice disponible; sesión `jt_…`, autorización HMAC de un solo uso (90 s), indicador «JARVIS: CÁMARA EN USO» con botón Detener y JPEG solo en `%TEMP%\documind-jarvis\camera`. Sin video, audio ni transmisión. |
 | `desktop.app.focus` | Enfocar aplicación | `action` | No | `app` | Ventana verificada previamente. |
 | `desktop.app.close` | Cerrar aplicación | `action` | **Sí** | `app` | Solo Calculadora; no cierra documentos. |
 | `desktop.files.search` | Buscar archivos locales | `read` | No | `query`, `directory?` | Solo directorios permitidos. |
@@ -32,7 +33,7 @@ El modo `assistant` solo permite herramientas de riesgo `read` o `ui`. El modo `
 
 - `JARVIS_DESKTOP_APPS` restringe el catálogo a una lista separada por comas.
 - `JARVIS_APP_OVERRIDES` permite al operador añadir ejecutables propios con `clave=ruta`, validados por el agente dentro de ubicaciones permitidas.
-- Cámara: **solo se abre la aplicación**. No se activa el sensor, no se capturan imágenes ni se transmite video. Las peticiones de grabar, fotografiar, escuchar el micrófono o transmitir se responden con `capabilities.describe` y un rechazo explícito.
+- Cámara: «Abre la cámara» **solo abre la aplicación** y no activa el sensor. «Toma una foto» usa `camera.capture` con sesión etiquetada, confirmación de un solo uso, autorización HMAC de 90 s, indicador visible con botón Detener y un único JPEG en `%TEMP%\documind-jarvis\camera`. Grabar video/audio, capturar pantalla, escuchar el micrófono y transmitir se responden con `capabilities.describe` y un rechazo explícito.
 - El Bloc de notas se abre mediante `System32/notepad.exe` para exponer una ventana Win32 observable por UI Automation. La presencia de apps UWP se detecta en el registro de Windows, sin leer la carpeta `WindowsApps` (ACL restringida).
 
 ## 2. Contrato de ejecución
@@ -50,7 +51,7 @@ El modo `assistant` solo permite herramientas de riesgo `read` o `ui`. El modo `
 | Proveedor | Estado verificado |
 |---|---|
 | `ollama` | Real. Modelo detectado `qwen3:4b` en `127.0.0.1:11434`. Se solicita JSON con un campo `answer` y razonamiento desactivado (`think:false`) para no exponer la cadena interna. `JARVIS_OLLAMA_MAX_TOKENS` (64–1024, predeterminado 400) y `JARVIS_OLLAMA_TIMEOUT_MS` (15.000–300.000, predeterminado 170.000). El descubrimiento se cachea 15 s para evitar sondeos repetidos. |
-| `gemini` | Código existente reutilizado. Sin `GEMINI_API_KEY` no hay inferencia real; requiere `cloudConsent=true`. No se simula respuesta. |
+| `gemini` | Real y verificado. Clave local introducida con `scripts\configurar_gemini.ps1` (nunca impresa ni versionada); modelo `gemini-3.1-flash-lite`; requiere `cloudConsent=true`. No se simula respuesta. |
 | `local` | No es un modelo: es un mensaje honesto de indisponibilidad con herramientas deterministas disponibles. |
 
 El clasificador opcional es independiente de la conversación: usa `JARVIS_ROUTER_TIMEOUT_MS` (1.500–30.000 ms, predeterminado 8.000), `JARVIS_MODEL_ROUTER` (`0`/`false`/`no` para desactivarlo) y el mismo modelo Ollama local. No se ejecuta para saludos, capacidades, cámara, grabación, telemetría ni consultas con correspondencia determinista alta.
@@ -63,8 +64,8 @@ El clasificador opcional es independiente de la conversación: usa `JARVIS_ROUTE
 - Browser Use: `browser.open https://example.com` devolvió el título real `Example Domain`; URLs internas y loopback bloqueadas.
 - Web search: consulta real a Datos Abiertos de Colombia con fuente y URL verificables.
 - Inferencia Ollama local: consulta corta con razonamiento desactivado respondió en 22 s (`Hola, ¿en qué puedo ayudarte?`) y vía HTTP en 26 s.
-- Lenguaje natural: "Abre la cámara" y "abre la cámara web" seleccionan `desktop.app.open`; "graba con la cámara" y "toma una foto con la cámara" seleccionan `capabilities.describe` con rechazo explícito; "¿cómo van los recursos del servidor ahora mismo?" selecciona `desktop.system.status` sin repetir telemetría histórica.
+- Lenguaje natural: "Abre la cámara" selecciona `desktop.app.open` sin activar el sensor; "toma una foto con la cámara" selecciona `camera.capture` y exige confirmación; "graba con la cámara" y "captura la pantalla" seleccionan `capabilities.describe` con rechazo explícito; "¿cómo van los recursos del servidor ahora mismo?" selecciona `desktop.system.status` sin repetir telemetría histórica.
 - Confirmaciones, cancelación, parada de emergencia, rutinas, historial, preferencias y auditoría: verificados contra PostgreSQL real en la integración 56/56.
-- Interfaz: 47/47 comprobaciones reales en Edge (3 temas × 3 resoluciones y recorrido E2E desde lenguaje natural).
+- Interfaz: 51/51 comprobaciones reales en Edge (3 temas × 3 resoluciones y recorrido E2E desde lenguaje natural, confirmaciones y cámara).
 
 La evidencia detallada y la distinción entre pruebas aisladas e integraciones reales están en [`JARVIS_PRUEBAS.md`](JARVIS_PRUEBAS.md).

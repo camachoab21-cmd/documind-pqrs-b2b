@@ -13,7 +13,7 @@ JARVIS quedó implementado e integrado en el monolito modular Express/React. La 
 | Núcleo y orquestador | Implementado | Enrutamiento determinista, clasificación opcional validada, confirmaciones de un solo uso, cancelación, parada de emergencia, auditoría y plazos configurables. |
 | Catálogo y capacidades | Implementado | `capabilities.js` y `router.js`; 9 apps posibles, 7 instaladas en el equipo de pruebas; abrir Cámara no activa el sensor; una foto única requiere confirmación de un solo uso e indicador visible. |
 | Memoria PostgreSQL | Implementada | `jarvis_001.sql` + `ensureSchema()` idempotente; preferencias, turnos, auditoría y rutinas persistidas e integradas. |
-| Proveedores | Implementados | Ollama local verificado con `qwen3:4b`; Gemini existente reutilizado, sin clave en este entorno. No hay IA simulada. |
+| Proveedores | Implementados y verificados | Ollama local con `qwen3:4b` y Gemini nube con `gemini-3.1-flash-lite` (clave local, consentimiento explícito). No hay IA simulada. |
 | Browser Use | Implementado | Edge aislado con `puppeteer-core`; título real de `example.com`, SSRF bloqueado. |
 | Agente Windows | Implementado | Loopback, token, Host/Origin, allowlists, UI Automation, archivos seguros y limpieza verificada de recursos propios; 36/36 comprobaciones reales. |
 | Interfaz `/jarvis` | Implementada | Ruta lazy, HUD animado, telemetría, línea de tiempo, chat, herramientas, confirmaciones, temas y voz configurable; 51/51 comprobaciones reales. |
@@ -53,12 +53,12 @@ La matriz completa A01–A40 y la distinción entre pruebas aisladas, integracio
 
 ## 4. Pendiente y limitaciones reales
 
-- Gemini nube requiere `GEMINI_API_KEY` y consentimiento explícito; no se ha ejecutado inferencia real ni se simulará sin clave.
+- Gemini nube quedó configurado con clave local (script `configurar_gemini.ps1`, valor nunca impreso ni versionado) y se verificó inferencia real con `cloudConsent: true`; la respuesta se identifica como `provider=gemini`, `model=gemini-3.1-flash-lite`. Ollama sigue disponible como proveedor local sin costo.
 - Voz y micrófono requieren prueba interactiva con Web Speech API; dependen del navegador.
 - Abrir la app Cámara no activa el sensor. Tomar una foto única sí está implementado y verificado con cámara real, confirmación de un solo uso e indicador visible. Grabar pantalla o video, escuchar el micrófono y transmitir imágenes siguen sin estar autorizados.
 - `docs/referencias-jarvis/` permanece sin seguimiento Git: se usó para derivar la paleta del HUD, pero sus imágenes no se publican.
 - Docker daemon y credenciales de PostgreSQL productivo no estuvieron disponibles; no se aplicaron migraciones a producción.
-- No se realizaron auditoría externa de penetración, compras, despliegue, push ni merge.
+- No se realizaron auditoría externa de penetración, compras, despliegue ni merge. El push de `codex/documind-jarvis` fue autorizado y ejecutado; la rama quedó publicada sin `main`.
 - Ollama en CPU puede dejar una generación atascada si el cliente aborta; se reinició el servicio local con autorización y quedó documentado.
 
 ## 5. Historial de la auditoría inicial (2026-11-28)

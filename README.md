@@ -14,7 +14,7 @@ Plataforma empresarial unificada para **Gestión Documental Inteligente (RAG + V
 | **Asistente RAG DocuMind** (`/chat`) | Consultas documentales con citas verificadas, comparación de contratos, circuito de falla rápido (`lastWorkingModel` + `AbortSignal.timeout(3000)` + warm-up `/api/documind/warmup`), y visión multimodal en chat. |
 | **Ingesta & Dashboard TI** (`/ingesta`, `/dashboard`) | Carga de PDF/DOCX/TXT, indexación vectorial en Pinecone / búsqueda léxica en PostgreSQL y telemetría operativa del sistema. |
 | **Automatización n8n / Express** (`/api/pqrs/*`, `/webhook/*`) | 5 flujos completos (`radicar-pqrs`, `consultar-pqrs`, `consultar-ticket`, `actualizar-ticket`, `calificar-ticket`) respaldados por 6 funciones PL/pgSQL y triggers duales en `database/init_db.sql`. |
-| **JARVIS AI** (`/jarvis`, `/api/jarvis/*`) | Asistente operativo con 18 herramientas validadas, memoria en PostgreSQL, proveedor Ollama local / Gemini opcional, confirmaciones de un solo uso, cancelación, parada de emergencia, rutinas, Browser Use y agente Windows en loopback. Incluye captura de una foto con cámara local, solo con confirmación e indicador visible. Ver [`docs/JARVIS_ARQUITECTURA.md`](docs/JARVIS_ARQUITECTURA.md). |
+| **JARVIS AI** (`/jarvis`, `/api/jarvis/*`) | Asistente operativo con 18 herramientas validadas, memoria en PostgreSQL, inferencia real con Ollama local y Gemini nube (clave local, consentimiento explícito), confirmaciones de un solo uso, cancelación, parada de emergencia, rutinas, Browser Use y agente Windows en loopback. Incluye captura de una foto con cámara local, solo con confirmación e indicador visible. Ver [`docs/JARVIS_ARQUITECTURA.md`](docs/JARVIS_ARQUITECTURA.md). |
 
 ---
 

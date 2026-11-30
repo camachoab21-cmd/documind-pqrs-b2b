@@ -24,7 +24,7 @@ Decisiones arquitectónicas relevantes:
 | Gateway HTTP | `backend/routes/jarvis.routes.js`, `backend/jarvis/controller.js` | Auth JWT, RBAC derivado de sesión, rate limiting, validación estricta de argumentos, manejo de errores. |
 | Núcleo/orquestador | `backend/jarvis/orchestrator.js` | Ejecución con `runId`, plazos, cancelación (incluida la clasificación), parada de emergencia, confirmaciones de un solo uso y auditoría. |
 | Política | `backend/jarvis/policy.js` | Errores tipados, normalización de texto, roles operativos, comprobaciones de autorización. |
-| Registro de herramientas | `backend/jarvis/tools.js` | 17 herramientas con esquema de entrada, riesgo, tiempo límite y confirmación; consultas PQRS y documentales con filtros de usuario/departamento. |
+| Registro de herramientas | `backend/jarvis/tools.js` | 18 herramientas con esquema de entrada, riesgo, tiempo límite y confirmación; consultas PQRS y documentales con filtros de usuario/departamento; captura de cámara con autorización de un solo uso. |
 | Enrutador y capacidades | `backend/jarvis/router.js`, `backend/jarvis/capabilities.js` | Clasificación determinista de intenciones, detección de peticiones sensibles, catálogo de apps y validación de planes propuestos por el modelo. |
 | Proveedores | `backend/jarvis/models.js` | Gemini existente (con consentimiento explícito para nube) y Ollama local descubierto vía `/api/tags` y `/api/show`. Instrucciones de no confiar en datos externos, esquema JSON `answer`, `think:false`, caché breve de detección y clasificador opcional con plazo propio. |
 | Web y Browser | `backend/jarvis/web.js`, `backend/jarvis/browser.js` | Búsqueda en fuente pública autorizada, extracción de texto, navegación con Edge aislado mediante `puppeteer-core`, perfil temporal y protección SSRF. |
@@ -94,10 +94,10 @@ Verificación detallada: [`JARVIS_PRUEBAS.md`](JARVIS_PRUEBAS.md), [`JARVIS_HERR
 
 ## 7. Limitaciones reales
 
-- Sin `GEMINI_API_KEY` no hay inferencia Gemini; sin modelo Ollama local no hay conversación generativa. El proveedor `local` es un mensaje honesto de indisponibilidad, no un modelo.
-- Abrir la app Cámara no activa el sensor ni produce imágenes; la captura, grabación, escucha de micrófono y transmisión no están implementadas.
+- Si falta la clave local no hay inferencia Gemini; en este entorno quedó configurada y verificada con `gemini-3.1-flash-lite`. Sin modelo Ollama local no hay conversación generativa local. El proveedor `local` es un mensaje honesto de indisponibilidad, no un modelo.
+- Abrir la app Cámara no activa el sensor; sí está implementada una foto única con `camera.capture`, confirmación de un solo uso, indicador visible y autorización HMAC de 90 s. Grabar video/audio, capturar pantalla, escuchar micrófono y transmitir siguen sin estar autorizados.
 - Los modelos locales disponibles pueden ser lentos en CPU; el tiempo máximo de una ejecución está acotado y una tarea que lo excede se cancela y se registra como error 504.
-- La voz usa Web Speech API del navegador; requiere micrófono y permiso del usuario, y no se ha certificado con prueba interactiva ni en todos los navegadores.
+- La voz usa Web Speech API del navegador: reconocimiento, síntesis, voces `es-ES` y `autoSpeak` están verificados en Edge; la dictación efectiva requiere el micrófono físico y su permiso, y no se ha certificado en todos los navegadores.
 - El agente local solo existe en Windows; en otros sistemas JARVIS muestra el estado desconectado y conserva las funciones de backend.
 - Browser Use usa un perfil aislado y no reutiliza sesiones personales; no elude CAPTCHA ni autenticación.
 - El enrutamiento es determinista y acotado; el clasificador opcional solo reordena herramientas registradas. No es un agente autónomo de propósito general ni interpreta cualquier instrucción como una secuencia libre de herramientas.

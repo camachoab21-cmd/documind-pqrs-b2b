@@ -29,7 +29,7 @@ Puertos: frontend `5173`, backend `5000`, agente `8765`, Ollama `11434`, Postgre
 3. «Abre la cámara» → abre la app sin activar el sensor. «Toma una foto» → confirmación, indicador «JARVIS: CÁMARA EN USO», botón Detener y archivo en `%TEMP%\documind-jarvis\camera`.
 4. «RAM y CPU del PC» → telemetría real del agente `8765`.
 5. «Busca en Internet …» → confirmación visible; rechazar para probar cancelación.
-6. «Explícame DocuMind» → respuesta de Ollama `qwen3:4b` (local, sin nube).
+6. «Explícame DocuMind» → respuesta real de Ollama `qwen3:4b` (local, sin nube); con proveedor Gemini y consentimiento explícito, respuesta de `gemini-3.1-flash-lite`.
 7. Parada de emergencia desde el panel; luego restablecer.
 
 ## 4. Evidencias rápidas
@@ -42,4 +42,4 @@ Puertos: frontend `5173`, backend `5000`, agente `8765`, Ollama `11434`, Postgre
 
 ## 5. Límites reales
 
-Gemini requiere introducir la clave localmente con `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configurar_gemini.ps1` y reiniciar el backend. Voz: síntesis y controles verificados; la dictación depende del micrófono físico y su permiso. Cámara: captura real verificada; las fotos de prueba se eliminan. No se han hecho push, merge ni despliegue.
+Gemini quedó configurado localmente con `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configurar_gemini.ps1` y verificado con inferencia real (`gemini-3.1-flash-lite`, consentimiento explícito). Voz: síntesis, voces y `autoSpeak` verificados; la dictación depende del micrófono físico y su permiso. Cámara: captura real verificada; las fotos de prueba se eliminan. Push autorizado y ejecutado en la rama `codex/documind-jarvis`; no hubo merge ni despliegue.
