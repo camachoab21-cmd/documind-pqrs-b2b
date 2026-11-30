@@ -8,11 +8,11 @@ Estado: 2026-11-29. Rama `codex/documind-jarvis`. Registro vivo; se actualiza tr
 | T02 | Mecanismo local seguro para `GEMINI_API_KEY` | HECHO | `scripts/configurar_gemini.ps1` (entrada oculta / `-DesdeEntorno`), sintaxis OK, prueba con clave dummy sin imprimirla, valor restaurado a vacío |
 | T03 | Verificar inferencia real Gemini | BLOQUEADO: requiere clave introducida localmente por el usuario | Sin clave en repositorio ni OpenCode; no se extraerá |
 | T04 | Verificar inferencia real Ollama | HECHO | `provider=ollama`, `model=qwen3:4b` |
-| T05 | Voz: dictado, palabra JARVIS, respuestas habladas e indicadores | HECHO (implementación y API del navegador) | Build OK; `probe` 5/5: reconocimiento, síntesis, voces `es-ES` locales, controles habilitados, `speak()` real. Falta ONLY prueba física de micrófono del usuario |
+| T05 | Voz: dictado, palabra JARVIS, respuestas habladas e indicadores | HECHO (implementación y API del navegador) | Build OK; navegador 5/5: reconocimiento, síntesis, voces `es-ES` locales, controles habilitados, `speak()` real; E2E `autoSpeak` invoca `speechSynthesis.speak` tras una respuesta. Falta solo prueba física de micrófono del usuario |
 | T06 | Cámara con autorización explícita, indicador y detención | EN CURSO | Subagent implementando herramienta autorizada en agente Windows y backend |
 | T07 | Tareas complejas / multi-paso desde lenguaje natural | HECHO | `frontend/verificar_rutinas.mjs` 8/8: crear, rechazo sin confirmar (409), ejecutar, historial, borrar y limpieza |
 | T08 | Navegación, búsqueda y automatización autorizada | HECHO | E2E visual 49/49 (confirmación/cancelación/parada) |
-| T09 | Integración JARVIS con DocuMind (RAG, PQRS, repositorios) | HECHO | 17 herramientas reales y E2E 49/49 |
+| T09 | Integración JARVIS con DocuMind (RAG, PQRS, repositorios) | HECHO | 17 herramientas reales y E2E 49/49; selección por lenguaje natural verificada 4/4 (capacidades, PQRS, documentos con cita, telemetría) |
 | T10 | Diseño, temas y responsive | HECHO | DOM/CSS 49/49; sin inspección de píxeles (modelo sin visión) |
 | T11 | Servicios persistentes y scripts | HECHO | Ciclo Detener→Iniciar verificado; 5 puertos activos |
 | T12 | Limpieza de recursos de prueba | HECHO | 0 perfiles, 0 scripts temporales, 0 huérfanos |
