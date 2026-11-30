@@ -37,7 +37,13 @@ export default function useJarvisVoice({ prefs, append, onError, onCommand }) {
   }, []);
 
   useEffect(() => {
-    const update = () => setVoices((synth?.getVoices() || []).filter((v) => v.localService));
+    const update = () => {
+      const disponibles = synth?.getVoices() || [];
+      const locales = disponibles.filter((v) => v.localService);
+      // Windows/Edge no siempre marca las voces del sistema como localService;
+      // se usan las locales cuando existen y, si no, las que ofrezca el equipo.
+      setVoices(locales.length ? locales : disponibles);
+    };
     update();
     synth?.addEventListener('voiceschanged', update);
     const onVisibility = () => { if (document.hidden) stop(); };
@@ -108,8 +114,9 @@ export default function useJarvisVoice({ prefs, append, onError, onCommand }) {
   function speak(text) {
     stop();
     const voice = voices.find((v) => v.voiceURI === prefs.voice && v.lang.startsWith('es')) ||
-      voices.find((v) => v.lang === prefs.language) || voices.find((v) => v.lang.startsWith('es'));
-    if (!synth || !voice) return onError('Este dispositivo no ofrece una voz española local.');
+      voices.find((v) => v.lang === prefs.language) || voices.find((v) => v.lang.startsWith('es')) ||
+      voices[0];
+    if (!synth || !voice) return onError('Este dispositivo no ofrece síntesis de voz.');
     const item = new SpeechSynthesisUtterance(text);
     item.voice = voice;
     item.lang = voice.lang;
@@ -130,5 +137,5 @@ export default function useJarvisVoice({ prefs, append, onError, onCommand }) {
     synth.speak(item);
   }
   return { stage, audioActive, speak, listen, stop, voices, canListen: !!Recognition,
-    canSpeak: voices.some((v) => v.lang.startsWith('es')), canWake: !!Recognition?.available };
+    canSpeak: voices.length > 0, canWake: !!Recognition?.available };
 }
