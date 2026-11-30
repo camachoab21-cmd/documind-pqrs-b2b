@@ -9,14 +9,14 @@ JARVIS quedó implementado e integrado en el monolito modular Express/React. La 
 
 | Componente | Estado | Evidencia |
 |---|---|---|
-| Gateway `/api/jarvis/*` | Implementado | JWT, RBAC, rate limits, validación estricta, 17 herramientas expuestas. |
+| Gateway `/api/jarvis/*` | Implementado | JWT, RBAC, rate limits, validación estricta, 18 herramientas expuestas. |
 | Núcleo y orquestador | Implementado | Enrutamiento determinista, clasificación opcional validada, confirmaciones de un solo uso, cancelación, parada de emergencia, auditoría y plazos configurables. |
-| Catálogo y capacidades | Implementado | `capabilities.js` y `router.js`; 9 apps posibles, 7 instaladas en el equipo de pruebas; cámara solo abre app, sin sensor/captura/transmisión. |
+| Catálogo y capacidades | Implementado | `capabilities.js` y `router.js`; 9 apps posibles, 7 instaladas en el equipo de pruebas; abrir Cámara no activa el sensor; una foto única requiere confirmación de un solo uso e indicador visible. |
 | Memoria PostgreSQL | Implementada | `jarvis_001.sql` + `ensureSchema()` idempotente; preferencias, turnos, auditoría y rutinas persistidas e integradas. |
 | Proveedores | Implementados | Ollama local verificado con `qwen3:4b`; Gemini existente reutilizado, sin clave en este entorno. No hay IA simulada. |
 | Browser Use | Implementado | Edge aislado con `puppeteer-core`; título real de `example.com`, SSRF bloqueado. |
 | Agente Windows | Implementado | Loopback, token, Host/Origin, allowlists, UI Automation, archivos seguros y limpieza verificada de recursos propios; 36/36 comprobaciones reales. |
-| Interfaz `/jarvis` | Implementada | Ruta lazy, HUD animado, telemetría, línea de tiempo, chat, herramientas, confirmaciones, temas y voz configurable; 49/49 comprobaciones reales. |
+| Interfaz `/jarvis` | Implementada | Ruta lazy, HUD animado, telemetría, línea de tiempo, chat, herramientas, confirmaciones, temas y voz configurable; 51/51 comprobaciones reales. |
 | Automatizaciones | Implementadas | Rutinas persistidas y ejecución manual verificada; scheduler por intervalos con `America/Bogota`, opcional. |
 | Scripts `01`–`06` | Implementados y recuperados | Delegación en `documind_servicios.ps1`: detección por puerto sin duplicados, arranque de Ollama, salud HTTP y registro plano de PID propios; `Diagnosticar` verifica los 4 servicios. |
 
@@ -25,8 +25,8 @@ JARVIS quedó implementado e integrado en el monolito modular Express/React. La 
 - **Aislado:** 9 suites / 157 pruebas Jest del backend con `JWT_SECRET` común y PostgreSQL aislado (`--runInBand --silent`).
 - **Integración real:** 64/64 comprobaciones contra backend, PostgreSQL aislado, Ollama y agente local.
 - **Agente local:** 36/36 comprobaciones reales de CPU/RAM/disco/batería, archivos, 9 apps en catálogo / 7 instaladas, cámara, Calculadora y Bloc de notas, UI Automation (45 controles y escritura verificada) y cierre A41 por HWND + PID + ruta + FILETIME.
-- **Selección por lenguaje natural:** cámara abre la app; grabar/fotografiar se rechaza; la instrucción ambigua sobre recursos del servidor elige telemetría actual; capacidades se describen sin inferencia.
-- **Interfaz real:** 49/49 comprobaciones en 3 temas × 3 resoluciones y un recorrido E2E con lenguaje natural, confirmaciones, botones, parada de emergencia y navegación; sin errores de consola y 0 px de desbordamiento. Páginas, contextos y navegador se cierran en `finally` con timeout y fallback de kill.
+- **Selección por lenguaje natural:** «Abre la cámara» abre la app sin activar el sensor; «toma una foto» elige `camera.capture` y exige confirmación; grabar, capturar pantalla y transmitir se rechazan; la instrucción ambigua sobre recursos del servidor elige telemetría actual; capacidades se describen sin inferencia.
+- **Interfaz real:** 51/51 comprobaciones en 3 temas × 3 resoluciones y un recorrido E2E con lenguaje natural, confirmaciones, cámara, botones, parada de emergencia y navegación; sin errores de consola y 0 px de desbordamiento. Páginas, contextos y navegador se cierran en `finally` con timeout y fallback de kill.
 - **Compilación:** `npm run build` correcto (1841 módulos, `Jarvis` CSS 5,01 kB / JS 53,03 kB, `index` CSS 73,12 kB / JS 640,55 kB); único aviso de chunk principal mayor a 500 kB.
 - **URL local verificada:** `http://127.0.0.1:5173/jarvis` (backend `5000`, agente `8765`, PostgreSQL aislado `55432`, Ollama `11434`).
 - **Recuperación real (2026-11-29):** `backend\.env` local (gitignored) con `JWT_SECRET` aleatorio y BD aislada `:55432`. Las cinco credenciales rápidas del login (`Admin2026*!`, `SupervisorSoporte2026*`, `AgenteFacturacion2026*`, `AgenteCalidad2026*`, `Legal2026*!`) se sincronizaron solo en esa BD mediante hashes bcrypt. `frontend\verificar_cinco_roles.mjs`: 24/24 en Edge real, comprobando roles por `/api/auth/me`, aterrizaje por rol, acceso a JARVIS y rechazo de `/dashboard` para no administradores. Sin secretos en el repositorio.
@@ -55,7 +55,7 @@ La matriz completa A01–A40 y la distinción entre pruebas aisladas, integracio
 
 - Gemini nube requiere `GEMINI_API_KEY` y consentimiento explícito; no se ha ejecutado inferencia real ni se simulará sin clave.
 - Voz y micrófono requieren prueba interactiva con Web Speech API; dependen del navegador.
-- Activar el sensor de la cámara, tomar fotografías, grabar pantalla o video, escuchar el micrófono y transmitir imágenes no están implementados ni autorizados.
+- Abrir la app Cámara no activa el sensor. Tomar una foto única sí está implementado y verificado con cámara real, confirmación de un solo uso e indicador visible. Grabar pantalla o video, escuchar el micrófono y transmitir imágenes siguen sin estar autorizados.
 - `docs/referencias-jarvis/` permanece sin seguimiento Git: se usó para derivar la paleta del HUD, pero sus imágenes no se publican.
 - Docker daemon y credenciales de PostgreSQL productivo no estuvieron disponibles; no se aplicaron migraciones a producción.
 - No se realizaron auditoría externa de penetración, compras, despliegue, push ni merge.

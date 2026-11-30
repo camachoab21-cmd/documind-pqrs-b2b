@@ -14,7 +14,7 @@ Plataforma empresarial unificada para **Gestión Documental Inteligente (RAG + V
 | **Asistente RAG DocuMind** (`/chat`) | Consultas documentales con citas verificadas, comparación de contratos, circuito de falla rápido (`lastWorkingModel` + `AbortSignal.timeout(3000)` + warm-up `/api/documind/warmup`), y visión multimodal en chat. |
 | **Ingesta & Dashboard TI** (`/ingesta`, `/dashboard`) | Carga de PDF/DOCX/TXT, indexación vectorial en Pinecone / búsqueda léxica en PostgreSQL y telemetría operativa del sistema. |
 | **Automatización n8n / Express** (`/api/pqrs/*`, `/webhook/*`) | 5 flujos completos (`radicar-pqrs`, `consultar-pqrs`, `consultar-ticket`, `actualizar-ticket`, `calificar-ticket`) respaldados por 6 funciones PL/pgSQL y triggers duales en `database/init_db.sql`. |
-| **JARVIS AI** (`/jarvis`, `/api/jarvis/*`) | Asistente operativo con 17 herramientas validadas, memoria en PostgreSQL, proveedor Ollama local / Gemini opcional, confirmaciones de un solo uso, cancelación, parada de emergencia, rutinas, Browser Use y agente Windows en loopback. Ver [`docs/JARVIS_ARQUITECTURA.md`](docs/JARVIS_ARQUITECTURA.md). |
+| **JARVIS AI** (`/jarvis`, `/api/jarvis/*`) | Asistente operativo con 18 herramientas validadas, memoria en PostgreSQL, proveedor Ollama local / Gemini opcional, confirmaciones de un solo uso, cancelación, parada de emergencia, rutinas, Browser Use y agente Windows en loopback. Incluye captura de una foto con cámara local, solo con confirmación e indicador visible. Ver [`docs/JARVIS_ARQUITECTURA.md`](docs/JARVIS_ARQUITECTURA.md). |
 
 ---
 
@@ -81,7 +81,9 @@ Los scripts de verificación no contienen credenciales: `frontend\verificar_recu
 | [`docs/MATRIZ_ACEPTACION_DOCUMIND.md`](docs/MATRIZ_ACEPTACION_DOCUMIND.md) | Criterios de aceptación UAT y seguridad. |
 | [`STATUS_AUDIT.md`](STATUS_AUDIT.md) y [`ESTADO_ORQUESTACION.md`](ESTADO_ORQUESTACION.md) | Auditoría 360°, cierre de bugs (`BUG-001`..`BUG-005`) y registro de verificación final. |
 | [`docs/JARVIS_ARQUITECTURA.md`](docs/JARVIS_ARQUITECTURA.md) | Componentes, flujos, contratos y límites reales de JARVIS. |
-| [`docs/JARVIS_HERRAMIENTAS.md`](docs/JARVIS_HERRAMIENTAS.md) | Catálogo de 17 herramientas, riesgos, confirmaciones y proveedores. |
+| [`docs/JARVIS_HERRAMIENTAS.md`](docs/JARVIS_HERRAMIENTAS.md) | Catálogo de 18 herramientas, riesgos, confirmaciones y proveedores. |
+| [`docs/JARVIS_TAREAS_PENDIENTES.md`](docs/JARVIS_TAREAS_PENDIENTES.md) | Registro vivo de tareas, evidencia y bloqueos externos. |
+| [`docs/GUIA_SUSTENTACION_RAPIDA.md`](docs/GUIA_SUSTENTACION_RAPIDA.md) | Pasos exactos para iniciar y demostrar la aplicación. |
 | [`docs/JARVIS_SEGURIDAD.md`](docs/JARVIS_SEGURIDAD.md) | Controles de auth/RBAC, SSRF, prompt injection, secretos y agente local. |
 | [`docs/JARVIS_PRUEBAS.md`](docs/JARVIS_PRUEBAS.md) | Matriz A01–A40, evidencia aislada, integraciones reales y pendientes. |
 | [`docs/JARVIS_ESTADO_DESARROLLO.md`](docs/JARVIS_ESTADO_DESARROLLO.md) | Estado actual, correcciones y limitaciones verificadas. |

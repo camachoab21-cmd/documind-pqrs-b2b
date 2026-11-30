@@ -24,20 +24,22 @@ Puertos: frontend `5173`, backend `5000`, agente `8765`, Ollama `11434`, Postgre
 
 ## 3. Recorrido JARVIS (texto real)
 
-1. «¿Qué puedes hacer?» → describe 17 herramientas reales.
+1. «¿Qué puedes hacer?» → describe 18 herramientas reales.
 2. «Abre la calculadora» / «Abre el Bloc de notas» → aplicación autorizada; se cierra sola.
-3. «RAM y CPU del PC» → telemetría real del agente `8765`.
-4. «Busca en Internet …» → confirmación visible; rechazar para probar cancelación.
-5. «Explícame DocuMind» → respuesta de Ollama `qwen3:4b` (local, sin nube).
-6. Parada de emergencia desde el panel; luego restablecer.
+3. «Abre la cámara» → abre la app sin activar el sensor. «Toma una foto» → confirmación, indicador «JARVIS: CÁMARA EN USO», botón Detener y archivo en `%TEMP%\documind-jarvis\camera`.
+4. «RAM y CPU del PC» → telemetría real del agente `8765`.
+5. «Busca en Internet …» → confirmación visible; rechazar para probar cancelación.
+6. «Explícame DocuMind» → respuesta de Ollama `qwen3:4b` (local, sin nube).
+7. Parada de emergencia desde el panel; luego restablecer.
 
 ## 4. Evidencias rápidas
 
 - `node frontend/verificar_cinco_roles.mjs` con `JARVIS_DEMO_USERS_JSON` → 24/24.
 - `node frontend/verificar_recuperacion_ui.mjs` con `JARVIS_DEMO_PASSWORD` → 5/5.
-- `node frontend/probar_jarvis_visual.mjs` → 49/49, capturas en `%TEMP%\opencode\jarvis-ui`.
+- `node frontend/probar_jarvis_visual.mjs` → 51/51, capturas en `%TEMP%\opencode\jarvis-ui`.
+- `node frontend/verificar_camara.mjs` → 7/7 con foto real; `node frontend/verificar_rutinas.mjs` → 8/8.
 - Backend: `cd backend && npm test -- --runInBand` → 157/157.
 
 ## 5. Límites reales
 
-Gemini requiere `GEMINI_API_KEY` local y consentimiento; voz/micrófono dependen de permiso del navegador y no están certificados físicamente; cámara solo abre la app, sin sensor. No se han hecho push, merge ni despliegue.
+Gemini requiere introducir la clave localmente con `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\configurar_gemini.ps1` y reiniciar el backend. Voz: síntesis y controles verificados; la dictación depende del micrófono físico y su permiso. Cámara: captura real verificada; las fotos de prueba se eliminan. No se han hecho push, merge ni despliegue.
