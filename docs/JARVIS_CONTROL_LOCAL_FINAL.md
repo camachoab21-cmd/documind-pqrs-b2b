@@ -16,12 +16,25 @@ El acceso público (Tailscale Funnel) está cerrado; la presentación es local.
 |---|---|
 | `multiplica en la calculadora 2*3` | Plan `desktop.app.open` + `desktop.ui.calculate`. El agente pulsó `clearButton`, `num2Button`, `multiplyButton`, `num3Button`, `equalButton` y leyó `6` en `CalculatorResults`. Verificado: `verificado=true`. |
 | `escribe en word JARVIS prueba real` | Confirmación aprobada; Word abierto, se creó/enfocó un documento y `ui.read` devolvió el texto exacto dentro de `Documento1 - Word`. |
-| `abre yutu` | Confirmación aprobada; navegador aislado abrió `https://www.youtube.com/`, título «YouTube», con fuente registrada. |
+| `abre yutu` | Confirmación aprobada; navegador aislado **headless** navegó a `https://www.youtube.com/`, título «YouTube», con fuente registrada. No deja pestaña visible ni perfil temporal: se cierra al terminar. |
 | `busca información sobre inteligencia artificial` | Confirmación aprobada; `web.search` devolvió 5 resultados con URLs reales. |
 | `¿Quién es Alvino?` | `identity.guard`: responde que no hay información autorizada y se niega a inventar. |
 | `¿Quién soy?` | `profile.identity`: solo nombre, correo y rol del JWT autenticado. |
 | `Hola` | `conversation.brief`: respuesta natural breve, sin inferencia. |
 | `cierra lo que acabas de abrir` | `desktop.app.close_last`: cerró únicamente la última ventana abierta por JARVIS (Word), sin afectar ventanas del usuario. |
+| Limpieza de ventanas acumuladas | Se cerraron 5 calculadoras y 1 Word creados por pruebas anteriores, por PID verificado. El Explorador del usuario (12 ventanas) quedó intacto. |
+| `multiplica en la calculadora 4*5` (tras el cambio) | Terminó con resultado verificado `20` y `app.list` mostró `0` calculadoras y `0` Word. Solo quedaron las 12 ventanas del Explorador del usuario. |
+| `multiplica en la calculadora 7*8 y déjalo abierto` | Excepción respetada: dejó 1 calculadora abierta con el resultado verificado `56`; esa ventana de prueba se cerró manualmente al finalizar la comprobación. |
+
+## Cierre automático
+
+Cada ejecución de `runJarvis` usa una sesión etiquetada (`jt_…`) y, al terminar,
+llama a `session.cleanup` en el agente. Ese cierre solo afecta a ventanas creadas
+durante la sesión, identificadas por PID y handle; nunca cierra ventanas del
+usuario ni perfiles de navegador ajenos. La navegación a sitios públicos usa un
+navegador aislado sin interfaz visible que se cierra en `finally`, por lo que no
+acumula pestañas. Si el texto incluye «déjalo abierto», «no lo cierres» o equivalente,
+se omite la limpieza automática y la ventana permanece disponible.
 
 ## Voz y widget
 

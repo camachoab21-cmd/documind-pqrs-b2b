@@ -297,7 +297,10 @@ function summarizeDesktop(tool, result) {
  */
 export async function runJarvis({ user, body, preferences, session = null }) {
   const text = inputText(body?.text, 2000);
-  let tag = sessionTag(session);
+  // Cada ejecución usa una sesión etiquetada para poder cerrar al final los
+  // recursos que el propio asistente abrió. El usuario puede conservarlos
+  // diciendo explícitamente que los deje abiertos.
+  let tag = sessionTag(session) || newSessionTag();
   const mode = preferences.mode || 'supervised';
   const provider = ['auto', 'local', 'ollama', 'gemini'].includes(body?.provider) ? body.provider : preferences.provider;
   const cloudConsent = body?.cloudConsent === true;
@@ -514,9 +517,10 @@ export async function runJarvis({ user, body, preferences, session = null }) {
   } finally {
     clearTimeout(timer);
     activeRuns.delete(user.id);
-    // Solo las sesiones etiquetadas son propiedad de una prueba. Las aperturas
-    // solicitadas por una persona no se cierran al terminar la ejecución.
-    if (tag && executed) {
+    // Cierra los recursos abiertos por esta ejecución. El agente solo cierra
+    // ventanas creadas durante la sesión y verificadas por identidad de proceso.
+    const conservar = /(dejalo abierto|dejar abierto|dejala abierta|dejar abierta|mantener abierto|no lo cierres|no la cierres)/.test(normalizeCapabilityText(text));
+    if (tag && executed && !conservar) {
       try {
         await callDesktop('session.cleanup', {}, new AbortController().signal, 15000, tag);
       } catch {
