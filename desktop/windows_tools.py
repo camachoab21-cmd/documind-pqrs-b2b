@@ -156,6 +156,12 @@ def app_catalog():
         # UI Automation, a diferencia del contenedor ApplicationFrameHost.
         "notepad": {"label": "Bloc de notas", "kind": "exe",
                     "target": str(root / "System32" / "notepad.exe"), "args": []},
+        "word": {"label": "Microsoft Word", "kind": "exe",
+                 "target": str(_first_existing([
+                     program_files / "Microsoft Office" / "root" / "Office16" / "WINWORD.EXE",
+                     program_files_x86 / "Microsoft Office" / "root" / "Office16" / "WINWORD.EXE",
+                     program_files / "Microsoft Office" / "Office16" / "WINWORD.EXE",
+                 ])), "args": []},
         "explorer": {"label": "Explorador de archivos", "kind": "exe",
                      "target": str(root / "explorer.exe"), "args": []},
         "edge": {"label": "Microsoft Edge", "kind": "exe",
@@ -529,8 +535,8 @@ def interact(entry, operation):
         if fn(dll("user32"), "GetForegroundWindow", w.HWND)() != handle:
             raise PermissionError("Windows no concedió el cambio de foco.")
         return {"app": app, "estado": "en primer plano"}
-    if app != "calculator":
-        raise PermissionError("Solo se cierra Calculadora, que no edita documentos.")
+    if app not in app_catalog()[0]:
+        raise PermissionError("Aplicación no autorizada para cierre.")
     # Sin etiqueta de sesión no hay identidad verificable: solo se solicita el
     # cierre graceful; nunca se terminate un proceso que pueda ser personal.
     return close_window(entry, terminate=False)

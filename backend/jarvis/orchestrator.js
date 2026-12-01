@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { JarvisError, ensure, inputText } from './policy.js';
 import { TOOL_REGISTRY, listTickets, planDetailed, searchDocuments } from './tools.js';
-import { capabilityAnswer, toolManifest } from './capabilities.js';
+import { capabilityAnswer, normalizeCapabilityText, toolManifest } from './capabilities.js';
 import { validateModelSteps, publicQueryRequested } from './router.js';
 import { newSessionTag, sessionTag } from './session.js';
 import { searchPublic } from './web.js';
@@ -27,6 +27,8 @@ const classificationRuns = new Map();
 const directRuns = new Map();
 const emergencyStops = new Map();
 const confirmations = new Map();
+// Memoria de trabajo por usuario: solo la última ventana que JARVIS abrió.
+const lastOpenedByUser = new Map();
 
 function cleanupConfirmations() {
   const now = Date.now();
@@ -146,6 +148,41 @@ function stepSummary(step, result) {
   return 'Operación completada.';
 }
 
+function identityGuardAnswer(user, text) {
+  const subject = normalizeCapabilityText(text)
+    .replace(/^(quien|quienes) es\s*/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const nombre = normalizeCapabilityText(user?.nombre || user?.name || '');
+  if (subject && nombre && (subject === nombre || nombre.includes(subject))) return profileAnswer(user);
+  return {
+    answer: subject
+      ? `No tengo información autorizada sobre ${subject} en el perfil del usuario ni en fuentes consultadas. No voy a inventarla. Si quieres, puedo buscar en Internet con tu confirmación.`
+      : 'No tengo información autorizada sobre esa persona. No voy a inventarla.',
+    sources: [],
+  };
+}
+
+function briefAnswer(text) {
+  const n = normalizeCapabilityText(text);
+  if (/^(gracias|muchas gracias)/.test(n)) return 'Con gusto. ¿Necesitas algo más?';
+  if (/^(adios|hasta luego)/.test(n)) return 'Hasta luego. Quedo atento.';
+  if (/^(como estas|como va|que tal)/.test(n)) return 'Bien, gracias. ¿En qué puedo ayudarte?';
+  return 'Hola, ¿en qué puedo ayudarte?';
+}
+
+function profileAnswer(user) {
+  const nombre = String(user?.nombre || user?.name || '').trim();
+  const email = String(user?.email || '').trim();
+  const rol = String(user?.rol || '').trim();
+  const lines = [
+    nombre ? `Nombre registrado: ${nombre}.` : 'No tengo un nombre registrado en tu perfil autorizado.',
+    email ? `Correo: ${email}.` : 'No tengo un correo registrado en tu perfil autorizado.',
+    rol ? `Rol: ${rol}.` : '',
+  ].filter(Boolean);
+  return { answer: lines.join('\n'), sources: [{ title: 'Perfil autenticado', url: '', source: 'Token de usuario', consultedAt: new Date().toISOString() }] };
+}
+
 async function executeStep({ user, step, text, provider, cloudConsent, prefs, signal, runId, session = null, authorization = null }) {
   if (!TOOL_REGISTRY[step.id]) throw new JarvisError(400, 'Herramienta no registrada.');
   if (step.id === 'navigate') {
@@ -155,6 +192,15 @@ async function executeStep({ user, step, text, provider, cloudConsent, prefs, si
   if (step.id === 'pqrs.list') return listTickets(user, text, signal);
   if (step.id === 'docs.search') return searchDocuments(user, text, signal);
   if (step.id === 'web.search') return searchPublic(text, signal);
+  if (step.id === 'conversation.brief') {
+    return { answer: briefAnswer(step.args?.text || text), sources: [] };
+  }
+  if (step.id === 'profile.identity') {
+    return profileAnswer(user);
+  }
+  if (step.id === 'identity.guard') {
+    return identityGuardAnswer(user, step.args?.text || text);
+  }
   if (step.id === 'capabilities.describe') {
     const [desktopState, providers] = await Promise.all([desktopStatus(signal), providerStatus(signal)]);
     return {
@@ -184,10 +230,18 @@ async function executeStep({ user, step, text, provider, cloudConsent, prefs, si
     const result = await callDesktop('camera.capture', step.args || {}, signal, TOOL_REGISTRY[step.id].timeoutMs, session, authorization);
     return { answer: summarizeCamera(result), sources: [], data: result };
   }
+  if (step.id === 'desktop.app.close_last') {
+    const app = lastOpenedByUser.get(user.id);
+    ensure(app, 409, 'JARVIS no tiene una ventana reciente abierta por él en esta sesión.');
+    const result = await callDesktop('app.close', { app }, signal, TOOL_REGISTRY[step.id].timeoutMs, session);
+    lastOpenedByUser.delete(user.id);
+    return { answer: summarizeDesktop('app.close', result), sources: [], data: result };
+  }
   if (step.id.startsWith('desktop.')) {
     const tool = step.id.slice('desktop.'.length);
     const timeout = TOOL_REGISTRY[step.id].timeoutMs;
     const result = await callDesktop(tool, step.args || {}, signal, timeout, session);
+    if (tool === 'app.open' && result?.app) lastOpenedByUser.set(user.id, result.app);
     return { answer: summarizeDesktop(tool, result), sources: [], data: result };
   }
   throw new JarvisError(400, 'Herramienta no ejecutable.');
@@ -226,6 +280,13 @@ function summarizeDesktop(tool, result) {
     return controls.slice(0, 30).map((control) => `${control.name || control.type} [${control.control_type}]`).join('\n');
   }
   if (tool === 'ui.invoke') return `Control accionado en ${result.app}: ${result.control}.`;
+  if (tool === 'ui.read') {
+    const items = Array.isArray(result.textos) ? result.textos : [];
+    return items.slice(0, 20).map((item) => `${item.control}: ${item.texto}`).join('\n') || 'No se encontraron textos expuestos por UI Automation.';
+  }
+  if (tool === 'ui.calculate') {
+    return `${result.expression} = ${result.pantalla}. Resultado comprobado en la pantalla de la Calculadora de Windows (${result.pasos?.length || 0} pulsaciones reales).`;
+  }
   if (tool === 'ui.set_text') return `${result.estado} en ${result.app} (${result.caracteres} caracteres).`;
   return JSON.stringify(result).slice(0, 4000);
 }

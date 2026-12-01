@@ -55,6 +55,12 @@ export const DESKTOP_APPS = Object.freeze({
     aliases: ['visual studio code', 'vscode', 'vs code', 'editor de codigo'],
     scope: 'Abre una ventana nueva sin extensiones.',
   },
+  word: {
+    label: 'Microsoft Word',
+    family: null,
+    aliases: ['microsoft word', 'word', 'winword', 'documento de word'],
+    scope: 'Abre Word si está instalado y permite escribir texto verificado con confirmación.',
+  },
   settings: {
     label: 'Configuración de Windows',
     family: 'windows.immersivecontrolpanel_cw5n1h2txyewy!App',
@@ -183,7 +189,7 @@ export function capabilityAnswer(text, runtime = {}) {
   }
 
   if (/^(hola|buenas|buenos dias|buenas tardes|buenas noches|hey|que tal|como estas|gracias)/.test(normalized)) {
-    return `Hola. Soy JARVIS, el asistente de operaciones de DocuMind. Puedo consultar PQRS y documentos autorizados, revisar el estado real del computador, ${apps.length ? `abrir estas aplicaciones autorizadas (${apps.join(', ')})` : 'abrir aplicaciones autorizadas'}, buscar archivos en directorios permitidos y navegar a URLs públicas con confirmación. ${agent}`;
+    return 'Hola, ¿en qué puedo ayudarte?';
   }
 
   return [
@@ -194,7 +200,8 @@ export function capabilityAnswer(text, runtime = {}) {
     `· Aplicaciones autorizadas: ${apps.join(', ')}. Cada apertura se limita a la app; abrir Cámara no activa el sensor ni captura contenido.`,
     '· Tomar una foto única con la cámara local solo con confirmación explícita e indicador visible; nunca grabar video/audio ni transmitir.',
     '· Buscar y leer archivos de texto dentro de directorios autorizados; crear archivos nuevos solo con confirmación.',
-    '· Inspeccionar controles de apps autorizadas y escribir en el Bloc de notas con verificación y confirmación.',
+    '· Inspeccionar y accionar controles de apps autorizadas con UI Automation; calcular en la Calculadora y escribir en Bloc de notas o Microsoft Word con verificación y confirmación.',
+    '· Escuchar y responder por voz solo durante una sesión autorizada desde el widget de escritorio, con indicador visible y botón de detención.',
     '· Gestionar rutinas, preferencias, historial y parada de emergencia, siempre con auditoría.',
     agent,
     runtime.geminiConfigured === false

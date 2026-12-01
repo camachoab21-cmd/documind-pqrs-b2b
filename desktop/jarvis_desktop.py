@@ -7,6 +7,7 @@ arbitrarias: cada operación se valida contra listas y directorios permitidos.
 from __future__ import annotations
 
 import argparse
+import ast
 import atexit
 import base64
 import hashlib
@@ -375,12 +376,12 @@ def tool_app_focus(args, session=None):
 
 def tool_app_close(args, session=None):
     app = require_text(args, "app", 20)
-    if app != "calculator":
-        raise PermissionError("Solo se permite cerrar Calculadora desde JARVIS.")
+    if app not in ALLOWED_APPS:
+        raise PermissionError("Aplicación no autorizada para cierre.")
     if session:
         found = recorded_window(app, session)
         if not found:
-            raise ValueError("La Calculadora de esta sesión de prueba no tiene ventana activa.")
+            raise ValueError(f"La ventana de {app} de esta sesión de prueba no tiene ventana activa.")
         entry, item = found
         result = windows_tools.close_window(entry, identity=item["identity"],
                                             created_after=session_record(session)["created"])
@@ -458,6 +459,16 @@ def tool_files_create(args, session=None):
     return result
 
 
+def _com_init():
+    """El servidor ya inicializa COM por hilo; evita reinicializarlo."""
+    import comtypes
+    try:
+        comtypes.CoInitialize()
+        return True
+    except OSError:
+        return False
+
+
 def _uia_window(app: str, session=None):
     from pywinauto import Desktop
     handle, _, _ = session_window(app, session)
@@ -469,7 +480,7 @@ def tool_ui_inspect(args, session=None):
     if app not in ALLOWED_APPS:
         raise PermissionError("Aplicación no autorizada.")
     import comtypes
-    comtypes.CoInitialize()
+    com_owned = _com_init()
     try:
         window = _uia_window(app, session)
         controls = []
@@ -490,10 +501,11 @@ def tool_ui_inspect(args, session=None):
                 continue
         return {"app": app, "titulo": window.window_text()[:200], "controls": controls}
     finally:
-        try:
-            comtypes.CoUninitialize()
-        except Exception:
-            pass
+        if com_owned:
+            try:
+                comtypes.CoUninitialize()
+            except Exception:
+                pass
 
 
 def tool_ui_invoke(args, session=None):
@@ -502,7 +514,7 @@ def tool_ui_invoke(args, session=None):
     if app not in ALLOWED_APPS:
         raise PermissionError("Aplicación no autorizada.")
     import comtypes
-    comtypes.CoInitialize()
+    com_owned = _com_init()
     try:
         window = _uia_window(app, session)
         matches = []
@@ -526,52 +538,235 @@ def tool_ui_invoke(args, session=None):
         time.sleep(0.2)
         return {"app": app, "control": target, "estado": "accionado"}
     finally:
+        if com_owned:
+            try:
+                comtypes.CoUninitialize()
+            except Exception:
+                pass
+
+
+def _uia_matches(window, target):
+    matches = []
+    for control in window.descendants():
         try:
-            comtypes.CoUninitialize()
+            info = control.element_info
+            name = (info.name or "").strip()
+            automation = info.automation_id or ""
+            if re.search(r"contrase|password|clave", name, re.I):
+                continue
+            if target.lower() in {name.lower(), automation.lower()}:
+                matches.append(control)
         except Exception:
-            pass
+            continue
+    return matches
+
+
+def _uia_press(control):
+    try:
+        control.invoke()
+    except Exception:
+        control.click_input()
+    time.sleep(0.08)
+
+
+def tool_ui_read(args, session=None):
+    app = require_text(args, "app", 20)
+    target = args.get("control")
+    if target is not None and (not isinstance(target, str) or len(target) > 120):
+        raise ValueError("Control inválido.")
+    if app not in ALLOWED_APPS:
+        raise PermissionError("Aplicación no autorizada.")
+    import comtypes
+    com_owned = _com_init()
+    try:
+        window = _uia_window(app, session)
+        controls = _uia_matches(window, target) if target else window.descendants()
+        textos = []
+        for control in controls[:120]:
+            try:
+                info = control.element_info
+                value = ""
+                try:
+                    value = control.iface_value.CurrentValue or ""
+                except Exception:
+                    value = control.window_text() or ""
+                text = (value or info.name or "").strip()
+                if text:
+                    textos.append({"control": (info.automation_id or info.name or "")[:120], "texto": text[:500]})
+            except Exception:
+                continue
+        return {"app": app, "titulo": window.window_text()[:200], "textos": textos}
+    finally:
+        if com_owned:
+            try:
+                comtypes.CoUninitialize()
+            except Exception:
+                pass
+
+
+_CALC_CONTROLS = {
+    ".": "decimalSeparatorButton",
+    "+": "plusButton",
+    "-": "minusButton",
+    "*": "multiplyButton",
+    "/": "divideButton",
+    "(": "openParenthesisButton",
+    ")": "closeParenthesisButton",
+}
+
+
+def _safe_arithmetic(expression):
+    """Evalúa aritmética simple sin eval ni ejecución de código del texto."""
+    node = ast.parse(expression, mode="eval").body
+    operations = {ast.Add: lambda a, b: a + b, ast.Sub: lambda a, b: a - b,
+                  ast.Mult: lambda a, b: a * b, ast.Div: lambda a, b: a / b}
+    unary = {ast.UAdd: lambda a: a, ast.USub: lambda a: -a}
+
+    def visit(item):
+        if isinstance(item, ast.Constant) and isinstance(item.value, (int, float)) and not isinstance(item.value, bool):
+            return item.value
+        if isinstance(item, ast.UnaryOp) and type(item.op) in unary:
+            return unary[type(item.op)](visit(item.operand))
+        if isinstance(item, ast.BinOp) and type(item.op) in operations:
+            return operations[type(item.op)](visit(item.left), visit(item.right))
+        raise ValueError("Expresión aritmética no permitida.")
+
+    value = visit(node)
+    if isinstance(value, complex) or value != value:
+        raise ValueError("Resultado no válido.")
+    return value
+
+
+def tool_ui_calculate(args, session=None):
+    """Opera la Calculadora de Windows con UI Automation y verifica la pantalla."""
+    expression = require_text(args, "expression", 120).replace(" ", "").replace(",", ".")
+    if not re.fullmatch(r"[0-9+\-*/().]+", expression):
+        raise ValueError("Solo se permite aritmética básica sin variables ni funciones.")
+    expected = _safe_arithmetic(expression)
+    import comtypes
+    com_owned = _com_init()
+    try:
+        window = _uia_window("calculator", session)
+        pressed = []
+        for token in ["clearButton"] + [f"num{c}Button" if c.isdigit() else _CALC_CONTROLS[c] for c in expression] + ["equalButton"]:
+            matches = _uia_matches(window, token)
+            if not matches:
+                raise ValueError(f"La Calculadora no expone el control {token}.")
+            _uia_press(matches[0])
+            pressed.append(token)
+        display = []
+        for control in window.descendants():
+            try:
+                info = control.element_info
+                if info.automation_id == "CalculatorResults" or (info.name or "").startswith("La pantalla muestra"):
+                    value = (info.name or "").strip()
+                    try:
+                        value = control.iface_value.CurrentValue or value
+                    except Exception:
+                        pass
+                    display.append(value)
+            except Exception:
+                continue
+        numbers = re.findall(r"-?\d+(?:[.,]\d+)?", " ".join(display))
+        if not numbers:
+            raise OSError("No se pudo leer el resultado de la Calculadora.")
+        shown = float(numbers[-1].replace(",", "."))
+        if abs(shown - expected) > 1e-9:
+            raise OSError(f"Resultado no verificado: pantalla={shown}, esperado={expected}.")
+        return {"app": "calculator", "expression": expression, "esperado": expected,
+                "pantalla": numbers[-1], "verificado": True, "pasos": pressed}
+    finally:
+        if com_owned:
+            try:
+                comtypes.CoUninitialize()
+            except Exception:
+                pass
 
 
 def tool_ui_set_text(args, session=None):
     app = require_text(args, "app", 20)
     text = args.get("text")
-    if app != "notepad":
-        raise PermissionError("La escritura semántica solo está habilitada en Bloc de notas.")
+    if app not in {"notepad", "word"}:
+        raise PermissionError("La escritura semántica solo está habilitada en Bloc de notas y Microsoft Word.")
     if not isinstance(text, str) or len(text) > 2000:
         raise ValueError("Texto inválido.")
     import comtypes
-    comtypes.CoInitialize()
+    com_owned = _com_init()
     try:
         window = _uia_window(app, session)
+        if app == "word":
+            tiene_documento = False
+            plantilla = None
+            for control in window.descendants():
+                try:
+                    info = control.element_info
+                    if (info.control_type or "").lower() == "document":
+                        tiene_documento = True
+                    if re.search(r"documento en blanco|blank document", info.name or "", re.I):
+                        plantilla = plantilla or control
+                except Exception:
+                    continue
+            if not tiene_documento:
+                try:
+                    tool_app_focus({"app": app}, session)
+                except Exception:
+                    pass
+                if plantilla is not None:
+                    _uia_press(plantilla)
+                else:
+                    from pywinauto.keyboard import send_keys
+                    send_keys("^n")
+                time.sleep(4)
+                window = _uia_window(app, session)
         edits = []
         for control in window.descendants():
             try:
                 info = control.element_info
                 if ((info.control_type or "").lower() in {"edit", "document"}
-                        and not re.search(r"contrase|password", info.name or "", re.I)):
+                        and not re.search(r"contrase|password", info.name or "", re.I)
+                        and not re.search(r"search|buscar", (info.automation_id or "") + " " + (info.name or ""), re.I)):
                     edits.append(control)
             except Exception:
                 continue
         if not edits:
             raise ValueError("No se encontró un campo de texto editable.")
-        control = edits[0]
-        # El Bloc de notas moderno expone un control Document, no Edit.
-        if hasattr(control, "set_edit_text"):
-            control.set_edit_text(text)
-            time.sleep(0.2)
-            current = control.window_text()
-        else:
-            control.iface_value.SetValue(text)
-            time.sleep(0.2)
-            current = control.iface_value.CurrentValue
+        documentos = [control for control in edits
+                      if (control.element_info.control_type or "").lower() == "document"]
+        control = (documentos or edits)[0]
+        # Las apps modernas exponen Document; otras, Edit con ValuePattern.
+        try:
+            if hasattr(control, "set_edit_text"):
+                control.set_edit_text(text)
+            else:
+                control.iface_value.SetValue(text)
+            time.sleep(0.3)
+            current = ""
+            try:
+                current = control.iface_value.CurrentValue or ""
+            except Exception:
+                current = control.window_text() or ""
+        except Exception:
+            current = ""
+        if text not in (current or ""):
+            # Entrada real de teclado sobre el control enfocado como respaldo.
+            from pywinauto.keyboard import send_keys
+            control.click_input()
+            control.set_focus()
+            send_keys(text, with_spaces=True, pause=0.01)
+            time.sleep(0.4)
+            try:
+                current = control.iface_value.CurrentValue or control.window_text() or ""
+            except Exception:
+                current = control.window_text() or ""
         if text not in (current or ""):
             raise OSError("La escritura no se pudo verificar en el control.")
         return {"app": app, "estado": "texto escrito y verificado", "caracteres": len(text)}
     finally:
-        try:
-            comtypes.CoUninitialize()
-        except Exception:
-            pass
+        if com_owned:
+            try:
+                comtypes.CoUninitialize()
+            except Exception:
+                pass
 
 
 def tool_session_cleanup(args, session=None):
@@ -604,6 +799,8 @@ TOOLS = {
     "files.create": tool_files_create,
     "ui.inspect": tool_ui_inspect,
     "ui.invoke": tool_ui_invoke,
+    "ui.read": tool_ui_read,
+    "ui.calculate": tool_ui_calculate,
     "ui.set_text": tool_ui_set_text,
     "camera.capture": tool_camera_capture,
     "session.cleanup": tool_session_cleanup,
