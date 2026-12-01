@@ -86,8 +86,13 @@ async function request(pathname, { method = 'GET', body, signal, timeoutMs = 600
 let statusCache = { at: 0, value: null };
 const STATUS_TTL_MS = 8000;
 
+function publicShareMode() {
+  return process.env.PUBLIC_SHARE_MODE === 'true';
+}
+
 export async function desktopStatus(signal) {
   signal?.throwIfAborted();
+  if (publicShareMode()) return { configured: false, available: false, detail: 'Control local deshabilitado en el enlace público compartido.', apps: [] };
   if (!desktopToken()) return { configured: false, available: false, detail: 'Sin token de vinculación.', apps: [] };
   if (statusCache.value && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.value;
   try {
@@ -145,6 +150,7 @@ export function cameraAuthorization({ confirmationId, userId, session, tool, arg
 }
 
 export async function callDesktop(tool, args = {}, signal, timeoutMs = 8000, session = null, authorization = null) {
+  if (publicShareMode()) throw new JarvisError(403, 'Las herramientas de control local están deshabilitadas en el enlace público compartido.');
   const data = await request('/execute', {
     method: 'POST',
     body: {

@@ -88,10 +88,11 @@ async function cleanup() {
       });
       const json = await response.json();
       const info = json?.result || {};
+      const sinControlLocal = !Object.keys(info).length && /público|deshabilitado/i.test(String(json?.mensaje || ''));
+      const liberada = response.ok && (sinControlLocal || (info.ventanas_vivas === 0 && Array.isArray(info.procesos_vivos)
+        && info.procesos_vivos.length === 0 && info.perfiles_vivos === 0));
       check('A41 sesión visual liberada sin ventanas ni procesos huérfanos',
-        response.ok && info.ventanas_vivas === 0 && Array.isArray(info.procesos_vivos)
-          && info.procesos_vivos.length === 0 && info.perfiles_vivos === 0,
-        JSON.stringify(info));
+        liberada, JSON.stringify(info || { mensaje: json?.mensaje || '' }));
     } catch (error) {
       check('A41 sesión visual liberada sin ventanas ni procesos huérfanos', false, error.message);
     }
